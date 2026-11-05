@@ -65,6 +65,13 @@ MyUpdates is designed as a personal update stream, giving me a place to record i
 MyFQs is focused on question-driven study. It supports processing wrong questions and reviewing them by switching answer visibility, helping learners turn mistakes into structured review material rather than just raw image operations.
 <img width="2111" height="1080" alt="myfqs" src="https://github.com/user-attachments/assets/528b1199-3d2b-46b4-a6cf-8057f43b33a9" />
 
+### OShuaLarKY
+
+The postgraduate exam version of the OShuaLar! Have a nice grade!  
+(only code, without ques data)
+<img width="2514" height="1244" alt="OShuaLarKY1" src="https://github.com/user-attachments/assets/9d0e3c61-9201-4706-ab84-047cb96bcb98" />
+<img width="2544" height="1256" alt="OShuaLarKY2" src="https://github.com/user-attachments/assets/2b3ee8c3-da39-4a7c-bdf5-65176911a7a6" />
+
 ### MyWords
 
 MyWords is meant for steady vocabulary growth. It focuses on repeated exposure, review, and active recall so that language learning stays manageable and fits into daily habits.(only code, without words data)
