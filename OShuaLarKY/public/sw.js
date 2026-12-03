@@ -1,4 +1,4 @@
-const STATIC_CACHE = 'OShuaLarKY-20261105-2';
+const STATIC_CACHE = 'OShuaLarKY-20261203-1';
 const QUESTION_CACHE = 'OShuaLarKYT-20261104-1';
 
 function isApiRequest(url) {
