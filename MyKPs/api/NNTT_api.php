@@ -6,6 +6,27 @@ $user_id = authenticate();
 $action  = $_GET['action'] ?? '';
 $method  = $_SERVER['REQUEST_METHOD'];
 $pdo     = getDB();
+function getChinaBusinessDate() {
+    $now = new DateTimeImmutable('now', new DateTimeZone('Asia/Shanghai'));
+    if ((int)$now->format('G') < 5) {
+        $now = $now->modify('-1 day');
+    }
+    return $now->format('Y-m-d');
+}
+
+function getUtcBusinessDayBoundary($date) {
+    if (!is_string($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        return null;
+    }
+    $china = new DateTimeZone('Asia/Shanghai');
+    $local = DateTimeImmutable::createFromFormat('!Y-m-d', $date, $china);
+    $errors = DateTimeImmutable::getLastErrors();
+    if (!$local || ($errors && ($errors['warning_count'] || $errors['error_count'])) || $local->format('Y-m-d') !== $date) {
+        return null;
+    }
+    return $local->setTime(5, 0)->setTimezone(new DateTimeZone('UTC'));
+}
+
 function getSubjectDisplayMap($pdo, $user_id) {
     $stmt = $pdo->prepare("SELECT subjects FROM AppConfig WHERE userid = ? AND id = 'main'");
     $stmt->execute([$user_id]);
@@ -55,6 +76,44 @@ function stopTimer($pdo, $user_id, $timerId) {
 
 try {
     switch ($action) {
+        case 'getLogs':
+    $start = $_GET['start'] ?? '';
+    $end   = $_GET['end'] ?? '';
+    if (!$start || !$end) {
+        echo json_encode(['error' => 'start and end required']);
+        exit;
+    }
+    $startBoundary = getUtcBusinessDayBoundary($start);
+    $endBoundary = getUtcBusinessDayBoundary($end);
+    if (!$startBoundary || !$endBoundary || $start > $end) {
+        http_response_code(400);
+        echo json_encode(['error' => 'Invalid date range']);
+        exit;
+    }
+    $endExclusive = $endBoundary->modify('+1 day');
+    $sql = "SELECT t.start_time, t.end_time, k.subject, k.name, k.uniqueId
+            FROM ToTaLLog t
+            JOIN KPs k ON t.kpsid = k.uniqueId AND t.userid = k.userid
+            WHERE t.userid = ?
+              AND t.end_time IS NOT NULL
+              AND t.start_time >= ? AND t.start_time < ?
+            ORDER BY t.start_time ASC";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute([$user_id, $startBoundary->format('Y-m-d H:i:s'), $endExclusive->format('Y-m-d H:i:s')]);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $map = getSubjectDisplayMap($pdo, $user_id);
+    $result = [];
+    foreach ($rows as $row) {
+        $result[] = [
+            's' => $map[$row['subject']] ?? $row['subject'],
+            'k' => $row['name'] ?? 'Unknown',
+            'a' => (new DateTime($row['start_time'], new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.v\Z'),
+            'b' => (new DateTime($row['end_time'], new DateTimeZone('UTC')))->format('Y-m-d\TH:i:s.v\Z')
+        ];
+    }
+    echo json_encode($result);
+    break;
         case 'getAllKPS':
             $configSql = "SELECT subjects FROM AppConfig WHERE userid = ? AND id = 'main'";
             $configStmt = $pdo->prepare($configSql);
@@ -129,7 +188,7 @@ $dt = new DateTime($timer['start_time'], new DateTimeZone('UTC'));
 $timer['start_time'] = $dt->format('Y-m-d\TH:i:s.v\Z');
                 $map = getSubjectDisplayMap($pdo, $user_id);
                 $timer['displayName'] = $map[$timer['subjectKey']] ?? $timer['subjectKey'];
-                echo json_encode($timer);
+                echo json_encode($timer, JSON_UNESCAPED_UNICODE);
             } else {
                 echo json_encode(null);
             }
@@ -188,7 +247,7 @@ $dt = new DateTime($startTime, new DateTimeZone('UTC'));
             echo json_encode($result);
             break;
         case 'getTasks':
-            $date = $_GET['date'] ?? gmdate('Y-m-d');
+            $date = $_GET['date'] ?? getChinaBusinessDate();
             $sql = "SELECT dp.id AS taskId, dp.date, dp.kpsId, k.name AS kpsName, k.subject AS subjectKey, dp.content, dp.tag
                     FROM DailyPlans dp
                     LEFT JOIN KPs k ON dp.kpsId = k.uniqueId AND dp.userid = k.userid

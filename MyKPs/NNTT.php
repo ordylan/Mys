@@ -161,6 +161,24 @@
             margin: 14px 0 4px 0;
             font-size: 16px;
         }
+        .subject-nav {
+            position: sticky;
+            top: -20px;
+            z-index: 1;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            padding: 8px 0;
+            margin: 0 0 12px;
+            background: #fff;
+            border-bottom: 1px solid #ccc;
+        }
+        .subject-nav button {
+            margin: 0;
+        }
+        .subject-section {
+            scroll-margin-top: 56px;
+        }
         #modalContent ul {
             list-style: none;
             padding: 0;
@@ -351,9 +369,25 @@ border-width: 2px;
             const data = await apiRequest(`${API_BASE}&action=getAllKPS`);
             const modalContent = document.getElementById('modalContent');
             modalContent.innerHTML = '<h2>All KPs</h2>';
-            data.forEach(subject => {
+            const subjectNav = document.createElement('nav');
+            subjectNav.className = 'subject-nav';
+            subjectNav.setAttribute('aria-label', 'Jump to subject');
+            modalContent.appendChild(subjectNav);
+
+            data.forEach((subject, index) => {
+                const subjectId = `all-kps-subject-${index}`;
                 const div = document.createElement('div');
+                div.id = subjectId;
+                div.className = 'subject-section';
                 div.innerHTML = `<h3>${subject.displayName}</h3>`;
+                const navButton = document.createElement('button');
+                navButton.type = 'button';
+                navButton.textContent = subject.displayName || `Subject ${index + 1}`;
+                navButton.addEventListener('click', () => {
+                    div.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                });
+                subjectNav.appendChild(navButton);
+
                 const ul = document.createElement('ul');
                 subject.kps.forEach(kps => {
                     const li = document.createElement('li');

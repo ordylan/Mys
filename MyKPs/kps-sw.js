@@ -1,4 +1,4 @@
-const CACHE_NAME = 'MyKps-newooaaa-v';
+const CACHE_NAME = 'MyKps-newoo';
 const urlsToCache = [
   '/MyKPs/',
   //'/MyKPs/weekly-report.html',

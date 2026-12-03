@@ -7,8 +7,8 @@
   const ANNOUNCEMENTS_STORE = 'Announcements';
   const FLAWLESS_STORE = 'Flawless';
   const CONFIG_STORE = 'AppConfig'; // 主页面配置
-
- const ID_EPOCH = new Date('2016-06-01T00:00:00Z').getTime();
+  
+  const ID_EPOCH = new Date('2016-06-01T00:00:00Z').getTime();
  // let lastId = 0; // 用于防重
 
 function generateId(externalDate) {
@@ -51,13 +51,31 @@ function generateId(externalDate) {
 
   // ==================== 初始化日期 ====================
   function setDefaultDate() {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    planDate.value = `${y}-${m}-${day}`;
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23'
+    }).formatToParts(new Date());
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    const date = new Date(Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day)));
+    if (Number(values.hour) < 5) date.setUTCDate(date.getUTCDate() - 1);
+    planDate.value = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
   }
-
+function showNNTT(){
+  showRandomUnfinishedTask(
+    'Next New-TimeTable','',
+    '<iframe src="NNTT.php" style="width:100%;height:68.8vh;"></iframe>'
+  );
+}
+function showdailytasks(){
+  showRandomUnfinishedTask(
+    'Daily Tasks','',
+    '<iframe src="dailyactivity/" style="width:100%;height:68.8vh;"></iframe>'
+  );
+}
   const toggleEditTasksBtn = document.getElementById('toggleEditTasksBtn');
   const editTaskHeader = document.getElementById('editTaskHeader');
   const cancelEditBtn = document.getElementById('cancelEditBtn');
@@ -144,7 +162,7 @@ function openDB() {
       categoryRadiosContainer.textContent = '(no subjects configured)';
       return;
     }
-    appConfig.subjects.forEach((subj, idx) => {
+    appConfig.subjects.filter(s => s.key !== 'enjoy').forEach((subj, idx) => {
       const label = document.createElement('label');
       const radio = document.createElement('input');
       radio.type = 'radio';
@@ -383,7 +401,7 @@ function openDB() {
       }
 
       // 确定列顺序：appConfig.subjects 的 key，并添加一个“其他”列以防万一
-      const subjectKeys = appConfig.subjects.map(s => s.key);
+      const subjectKeys = appConfig.subjects.filter(s => s.key !== 'enjoy').map(s => s.key);
 // 直接使用学科键作为列，移除 _other_
 const columnKeys = subjectKeys;
 
@@ -2074,14 +2092,15 @@ for (const it of items) {
             }
             try { await loadFlawlessForDate(planDate.value); } catch (e) {}
         });
-
+        document.getElementById("NNTT").addEventListener('click', (e) => { e.preventDefault(); showNNTT(); });
+showNNTT();
 const syncBtn = document.getElementById('SYNCDO');
 if (syncBtn) {
     syncBtn.addEventListener('click', async () => {
         syncBtn.disabled = true;
         syncBtn.textContent = 'Syncing...';
          showRandomUnfinishedTask('SyncConsole', '<div id="SyncConsoleSingal"></div><div id="SyncConsole"></div>','记得登录后才能同步 go to <a href="/MyKPs/api/DoLogin.html">Login</a>');
-sync().then(result => {
+sync("MyKPs").then(result => {
   const aa=document.getElementById("SyncConsoleSingal")
   if(aa) aa.innerHTML="Success, 记得 <a onclick='window.location.reload()'>Refresh this page!</a>" + result.aa;
   console.log('同步结果', result);

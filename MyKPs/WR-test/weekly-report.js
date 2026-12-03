@@ -164,14 +164,14 @@ async function loadConfigAndInitRange() {
         req.onerror = () => res(null);
       });
       if (record && record.date) {
-        earliestDate = new Date(record.date);
+        earliestDate = String(record.date).split('T')[0];
       }
     }
   } catch (e) {
     console.warn('无法查询最早日期');
   }
 
-  if (!earliestDate) earliestDate = new Date(2025, 11, 1);
+  if (!earliestDate) earliestDate = '2025-11-01';
 }
   const DB_NAME = 'MyKPs';
   const DAILY_STORE = 'DailyPlans';
@@ -1089,7 +1089,10 @@ function getTrendChartConfig(isZoomed = false) {
     const start = new Date(startValue);
     if (Number.isNaN(start.getTime())) return null;
     const end = endValue ? new Date(endValue) : start;
-    return { start, end: Number.isNaN(end.getTime()) ? start : end };
+    return {
+      start: new Date(start.getTime() + 8 * 60 * 60000),
+      end: Number.isNaN(end.getTime()) ? new Date(start.getTime() + 8 * 60 * 60000) : new Date(end.getTime() + 8 * 60 * 60000)
+    };
   }
 
   function buildActiveTimeData(items = []) {
@@ -1105,12 +1108,12 @@ function getTrendChartConfig(isZoomed = false) {
         ? range.end
         : new Date(start.getTime() + extractLearningMinutes(item) * 60000);
 
-      const firstDay = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-      const lastDay = new Date(end.getFullYear(), end.getMonth(), end.getDate());
-      for (const day = new Date(firstDay); day <= lastDay; day.setDate(day.getDate() + 1)) {
+      const firstDay = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate()));
+      const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate()));
+      for (let day = new Date(firstDay); day <= lastDay; day.setUTCDate(day.getUTCDate() + 1)) {
         for (let slot = 0; slot < minutes.length; slot++) {
           const slotStart = new Date(day);
-          slotStart.setMinutes(slot * 10);
+          slotStart.setUTCMinutes(slot * 10);
           const slotEnd = new Date(slotStart.getTime() + 10 * 60000);
           const overlapStart = Math.max(start.getTime(), slotStart.getTime());
           const overlapEnd = Math.min(end.getTime(), slotEnd.getTime());
@@ -1317,9 +1320,19 @@ function getTrendChartConfig(isZoomed = false) {
   function getRecordDateKey(item) {
     if (!item) return '';
     if (item.date) return String(item.date).split('T')[0];
-    if (item.a) return String(item.a).split('T')[0];
-    if (item.start) return String(item.start).split('T')[0];
-    if (item.timestamp) return String(item.timestamp).split('T')[0];
+    const timestamp = item.a || item.start || item.startTime || item.startedAt || item.timestamp || item.time;
+    if (timestamp) {
+      const date = new Date(timestamp);
+      if (Number.isNaN(date.getTime())) return '';
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', hourCycle: 'h23'
+      }).formatToParts(date);
+      const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+      const businessDate = new Date(Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day)));
+      if (Number(values.hour) < 5) businessDate.setUTCDate(businessDate.getUTCDate() - 1);
+      return isoDate(businessDate);
+    }
     return '';
   }
 
@@ -1371,7 +1384,7 @@ function getTrendChartConfig(isZoomed = false) {
     const text = String(value).split('T')[0];
     const [year, month, day] = text.split('-').map(Number);
     if (![year, month, day].every(Number.isFinite)) return null;
-    return new Date(year, month - 1, day);
+    return new Date(Date.UTC(year, month - 1, day));
   }
 
   function renderHeatmap(items = [], startISO, endISO) {
@@ -1400,12 +1413,12 @@ function getTrendChartConfig(isZoomed = false) {
     });
 
     const heatStart = new Date(start);
-    const startDay = heatStart.getDay();
-    heatStart.setDate(heatStart.getDate() - startDay);
+    const startDay = heatStart.getUTCDay();
+    heatStart.setUTCDate(heatStart.getUTCDate() - startDay);
 
     const heatEnd = new Date(end);
-    const endDay = heatEnd.getDay();
-    heatEnd.setDate(heatEnd.getDate() + (6 - endDay));
+    const endDay = heatEnd.getUTCDay();
+    heatEnd.setUTCDate(heatEnd.getUTCDate() + (6 - endDay));
 
     const weeks = [];
     let weekStart = new Date(heatStart);
@@ -1413,13 +1426,13 @@ function getTrendChartConfig(isZoomed = false) {
       const cells = [];
       for (let offset = 0; offset < 7; offset++) {
         const day = new Date(weekStart);
-        day.setDate(weekStart.getDate() + offset);
+        day.setUTCDate(weekStart.getUTCDate() + offset);
         const key = isoDate(day);
         const minutes = durationByDate[key] || 0;
         cells.push({ date: key, minutes, inRange: day >= start && day <= end });
       }
       weeks.push(cells);
-      weekStart.setDate(weekStart.getDate() + 7);
+      weekStart.setUTCDate(weekStart.getUTCDate() + 7);
     }
 
     labelsLeft.innerHTML = dayNames.map(name => `<span>${name}</span>`).join('');
@@ -1428,9 +1441,9 @@ function getTrendChartConfig(isZoomed = false) {
 
     weeks.forEach((week, weekIndex) => {
       const firstInRange = week.find(day => day.inRange);
-      const monthIndex = firstInRange ? new Date(parseDateOnly(firstInRange.date)).getMonth() : new Date(parseDateOnly(week[0].date)).getMonth();
+      const monthIndex = firstInRange ? parseDateOnly(firstInRange.date).getUTCMonth() : parseDateOnly(week[0].date).getUTCMonth();
       const month = monthNames[monthIndex];
-      const prevMonthIndex = weeks[weekIndex - 1] ? new Date(parseDateOnly(weeks[weekIndex - 1].find(day => day.inRange)?.date || weeks[weekIndex - 1][0].date)).getMonth() : -1;
+      const prevMonthIndex = weeks[weekIndex - 1] ? parseDateOnly(weeks[weekIndex - 1].find(day => day.inRange)?.date || weeks[weekIndex - 1][0].date).getUTCMonth() : -1;
       if (weekIndex === 0 || monthIndex !== prevMonthIndex) {
         const monthLabel = document.createElement('span');
         monthLabel.textContent = month;
@@ -1483,8 +1496,8 @@ function getTrendChartConfig(isZoomed = false) {
   function summarizeRecords(items, startISO, endISO){
     // create date array from start to end inclusive
     const dates = [];
-    const s = new Date(startISO); const e = new Date(endISO);
-    for(let d = new Date(s); d <= e; d.setDate(d.getDate()+1)) dates.push(isoDate(new Date(d)));
+    const s = parseDateOnly(startISO); const e = parseDateOnly(endISO);
+    for(let d = new Date(s); d <= e; d.setUTCDate(d.getUTCDate()+1)) dates.push(isoDate(new Date(d)));
 
     // Exclude items with tag === 'Temp' from statistics (but keep them in table/export)
     const itemsForStats = (items||[]).filter(it => String(it.tag||'') !== 'Temp');
@@ -1607,10 +1620,21 @@ function getTrendChartConfig(isZoomed = false) {
   }
 
   function isoDate(d){
-    const y = d.getFullYear();
-    const m = String(d.getMonth()+1).padStart(2,'0');
-    const day = String(d.getDate()).padStart(2,'0');
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth()+1).padStart(2,'0');
+    const day = String(d.getUTCDate()).padStart(2,'0');
     return `${y}-${m}-${day}`;
+  }
+
+  function getChinaBusinessDate() {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date());
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    const date = new Date(Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day)));
+    if (Number(values.hour) < 5) date.setUTCDate(date.getUTCDate() - 1);
+    return date;
   }
 
   function openDB(){
@@ -1623,26 +1647,26 @@ function getTrendChartConfig(isZoomed = false) {
 
   // 快速选择功能
   function setQuickDateRange(type) {
-    const today = new Date();
+    const today = getChinaBusinessDate();
     let startDate, endDate;
     
     switch(type) {
 case 'all':
   // 使用从数据库查出的最早日期（如果没有则回退到今天）
-  startDate = earliestDate ? new Date(earliestDate) : new Date(today);
+  startDate = earliestDate ? parseDateOnly(earliestDate) : new Date(today);
   endDate = new Date(today);
   break;
       case 'last30d':
         // 设置为最近30天
         endDate = new Date(today);
         startDate = new Date(today);
-        startDate.setDate(today.getDate() - 29); // 包含今天，所以减29天
+        startDate.setUTCDate(today.getUTCDate() - 29); // 包含今天，所以减29天
         break;
       case 'last7d':
         // 设置为最近7天
         endDate = new Date(today);
         startDate = new Date(today);
-        startDate.setDate(today.getDate() - 6); // 包含今天，所以减6天
+        startDate.setUTCDate(today.getUTCDate() - 6); // 包含今天，所以减6天
         break;
 
       default:
@@ -1655,8 +1679,8 @@ case 'all':
   }
 
   function defaultRangeLast30(){
-    const e = new Date();
-    const s = new Date(e); s.setDate(e.getDate()-29); // 改为30天（包含今天，所以减29天）
+    const e = getChinaBusinessDate();
+    const s = new Date(e); s.setUTCDate(e.getUTCDate()-29); // 改为30天（包含今天，所以减29天）
     startDateEl.value = isoDate(s);
     endDateEl.value = isoDate(e);
   }
