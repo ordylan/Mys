@@ -1,10 +1,44 @@
 <?php
-
+//error_reporting(E_ALL);ini_set('display_errors',1);
 date_default_timezone_set('UTC');
-define('JWT_SECRET', 'yourself it a!');
-$TIME_FIELDS = ['createdAt','updatedAt','pinnedAt','timestamp','lastClicked','statusUpdatedAt'];
+if (empty($_GET['proj'])) {
+    http_response_code(400);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['error' => 'Missing required parameter: proj']);
+    exit;
+}
+function loadEnv(string $path) {
+    if (!file_exists($path)) {
+        throw new RuntimeException(".env file not found at $path");
+    }
+    $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    foreach ($lines as $line) {
+        if (strpos(trim($line), '#') === 0) {
+            continue;
+        }
+        if (strpos($line, '=') === false) {
+            continue;
+        }
+        list($name, $value) = explode('=', $line, 2);
+        $name = trim($name);
+        $value = trim($value);
+        $value = trim($value, "\"'");
+        if (getenv($name) === false) {
+            putenv("$name=$value");
+            $_ENV[$name] = $value;
+        }
+    }
+}
+loadEnv(__DIR__ . '/.env');
+$jwtSecret = getenv('JWT_SECRET');
+if (empty($jwtSecret)) {
+    throw new \RuntimeException('JWT_SECRET environment variable is not set.');
+}
+define('JWT_SECRET', $jwtSecret);
 
-$ALLOWED_TABLES = ['Announcements','AppConfig','DailyPlans','Flawless','KPs','MyLearningLogs'];
+$TIME_FIELDS = ['createdAt','updatedAt','pinnedAt','timestamp','lastClicked','statusUpdatedAt','updatetime','lastLearnTime', 'lastReviewTime', 'lastDictationTime'];
+
+$ALLOWED_TABLES = ['Announcements','AppConfig','DailyPlans','Flawless','KPs','MyLearningLogs','Favourite','Progress','OShuaLarKY_FAV'];
 
 $TABLE_CONFIG = [
     'Announcements'  => ['id'=>'id', 'time'=>'updatedAt', 'fields'=>['text','createdAt','updatedAt','pinned','pinnedAt','deleted']],
@@ -12,20 +46,59 @@ $TABLE_CONFIG = [
     'DailyPlans'     => ['id'=>'id', 'time'=>'statusUpdatedAt', 'fields'=>['date','category','tag','content','kpsId','status','createdAt','statusUpdatedAt','deleted']],
     'Flawless'       => ['id'=>'id', 'time'=>'updatedAt', 'fields'=>['date','text','updatedAt']],
     'KPs'            => ['id'=>'uniqueId', 'time'=>'updatedAt', 'fields'=>['subject','name','clickCount','lastClicked','updatedAt','deleted']],
-    'MyLearningLogs' => ['id'=>'id', 'time'=>'timestamp', 'fields'=>['KPsId','KPsName','timestamp']]
+    'MyLearningLogs' => ['id'=>'id', 'time'=>'timestamp', 'fields'=>['KPsId','KPsName','timestamp']],
+    'Favourite' => [
+        'id'     => 'word',
+        'time'   => 'updatetime',
+        'fields' => ['word', 'isFavourite', 'errorCount', 'dictationCount',
+                     'dictationErrorCount', 'answerCount',
+                     'lastLearnTime', 'lastReviewTime', 'lastDictationTime',
+                     'updatetime']
+    ],
+    'Progress' => [
+        'id'     => 'key',
+        'time'   => 'updatetime',
+        'fields' => ['key', 'index', 'updatetime','words']
+    ],
+    'OShuaLarKY_FAV' => [
+        'id' => 'key',
+        'time' => 'updatedAt',
+        'fields' => ['key', 'value', 'updatedAt']
+    ]
 ];
 
 $ID_COLS = [];
 foreach ($TABLE_CONFIG as $table => $cfg) {
     $ID_COLS[$table] = $cfg['id'];
 }
+$PROJECT_TABLES = [
+    'MyKPs' => ['Announcements','AppConfig','DailyPlans','Flawless','KPs','MyLearningLogs'],
+    'MyWords' => ['Favourite', 'Progress'],
+    'OShuaLarKY' => ['OShuaLarKY_FAV']
+];
+function getAllowedTablesForProject($project) {
+    global $PROJECT_TABLES, $ALLOWED_TABLES;
+    if (empty($project) || !isset($PROJECT_TABLES[$project])) {
+        return []; 
+    }
+    return array_intersect($PROJECT_TABLES[$project], $ALLOWED_TABLES);
+}
 function getDB() {
     static $pdo = null;
     if ($pdo === null) {
+        $host = getenv('DB_HOST') ?: '127.0.0.1';
+        $db   = getenv('DB_NAME') ?: 'MyKPs';
+        $user = getenv('DB_USER');
+        $pass = getenv('DB_PASS');
+        
+        if ($user === false || $pass === false) {
+            throw new \RuntimeException('Database credentials not set in environment.');
+        }
+        
         $pdo = new PDO(
-            'mysql:host=127.0.0.1;dbname=MyKPs;charset=utf8mb4',
-            'mykps',
-            'passsssssssssssssss',
+            "mysql:host=$host;dbname=$db;charset=utf8mb4",
+            $user,
+            $pass,
             [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,

@@ -100,6 +100,50 @@ function loadQuestions(PDO $pdo, int $examId, ?int $limit = null): array {
     return attachSubquestions($pdo, array_map('decodeQuestion', $stmt->fetchAll()));
 }
 
+function parseQuestionIds(): array {
+    if (!isset($_GET['id'])) respond(['error' => 'id is required'], 422);
+    $rawIds = explode(',', (string) $_GET['id']);
+    if (!$rawIds || count($rawIds) > 100) respond(['error' => 'up to 100'], 422);
+
+    $ids = [];
+    foreach ($rawIds as $rawId) {
+        $rawId = trim($rawId);
+        $maxId = (string) PHP_INT_MAX;
+        if (!preg_match('/^[1-9][0-9]*$/', $rawId)
+            || strlen($rawId) > strlen($maxId)
+            || (strlen($rawId) === strlen($maxId) && strcmp($rawId, $maxId) > 0)) {
+            respond(['error' => 'question ids must be positive integers'], 422);
+        }
+        $id = (int) $rawId;
+        if (!in_array($id, $ids, true)) $ids[] = $id;
+    }
+    return $ids;
+}
+
+function loadQuestionsByIds(PDO $pdo, array $ids): array {
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $stmt = $pdo->prepare('SELECT id, parent_id FROM MyKYT_Q WHERE id IN (' . $placeholders . ')');
+    $stmt->execute($ids);
+    $requestedRows = $stmt->fetchAll();
+    $foundIds = array_map(static fn (array $row): int => (int) $row['id'], $requestedRows);
+    $rootIds = [];
+    foreach ($requestedRows as $row) {
+        $rootId = $row['parent_id'] === null ? (int) $row['id'] : (int) $row['parent_id'];
+        if (!in_array($rootId, $rootIds, true)) $rootIds[] = $rootId;
+    }
+    if (!$rootIds) return ['questions' => [], 'found_ids' => []];
+
+    $rootPlaceholders = implode(',', array_fill(0, count($rootIds), '?'));
+    $stmt = $pdo->prepare('SELECT id, exam_id, parent_id, question_no, question_type, points, content_html, content_text, options_json, answer_key, explanation_html, sort_order FROM MyKYT_Q WHERE id IN (' . $rootPlaceholders . ')');
+    $stmt->execute($rootIds);
+    $rows = array_map('decodeQuestion', $stmt->fetchAll());
+    $byId = [];
+    foreach (attachSubquestions($pdo, $rows) as $question) $byId[(int) $question['id']] = $question;
+    $questions = [];
+    foreach ($rootIds as $id) if (isset($byId[$id])) $questions[] = $byId[$id];
+    return ['questions' => $questions, 'found_ids' => $foundIds];
+}
+
 function attachSubquestions(PDO $pdo, array $questions): array {
     if (!$questions) return [];
 
@@ -110,7 +154,7 @@ function attachSubquestions(PDO $pdo, array $questions): array {
     if (!$groupIds) return $questions;
 
     $placeholders = implode(',', array_fill(0, count($groupIds), '?'));
-    $stmt = $pdo->prepare('SELECT id, exam_id, parent_id, question_no, question_type, points, content_html, options_json, answer_key, explanation_html, sort_order FROM MyKYT_Q WHERE parent_id IN (' . $placeholders . ') ORDER BY parent_id, sort_order, id');
+    $stmt = $pdo->prepare('SELECT id, exam_id, parent_id, question_no, question_type, points, content_html, content_text, options_json, answer_key, explanation_html, sort_order FROM MyKYT_Q WHERE parent_id IN (' . $placeholders . ') ORDER BY parent_id, sort_order, id');
     $stmt->execute($groupIds);
     $children = [];
     foreach (array_map('decodeQuestion', $stmt->fetchAll()) as $child) {
@@ -169,6 +213,21 @@ try {
         $exam = $stmt->fetch();
         if (!$exam) respond(['error' => 'paper not found'], 404);
         respond(['exam' => $exam, 'questions' => loadQuestions($pdo, $examId)]);
+    }
+
+    if ($action === 'question') {
+        $ids = parseQuestionIds();
+        if (!$pdo) respond(['error' => 'Database is not configured or unavailable'], 503);
+        $result = loadQuestionsByIds($pdo, $ids);
+        $questions = $result['questions'];
+        if (!$questions) respond(['error' => 'question not found'], 404);
+        $missingIds = array_values(array_diff($ids, $result['found_ids']));
+        $payload = [
+            'questions' => $questions,
+            'missing_ids' => $missingIds,
+        ];
+        if (count($ids) === 1 && count($result['found_ids']) === 1 && count($questions) === 1) $payload['question'] = $questions[0];
+        respond($payload);
     }
 
     if ($action === 'random') {

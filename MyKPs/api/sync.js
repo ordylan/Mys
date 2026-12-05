@@ -5,9 +5,18 @@
 const consolea = document.getElementById('SyncConsole');
 const consoleb = document.getElementById('SyncConsoleSingal');
 
-const DB_NAME = 'MyKPs';
-const DB_VERSION = 3;
-const TABLES = ['Announcements', 'AppConfig', 'DailyPlans', 'Flawless', 'KPs', 'MyLearningLogs'];
+
+const DB_VERSION = { "MyKPs": 3, "MyWords": 1, "OShuaLarKY": 1 };
+const DB_NAMES = { OShuaLarKY: 'OShuaLarKY_FAV' };
+const TABLES = ['Announcements', 'AppConfig', 'DailyPlans', 'Flawless', 'KPs', 'MyLearningLogs', 'Favourite', 'Progress'];
+const PROJECT_TABLES = {
+  MyKPs: ['Announcements', 'AppConfig', 'DailyPlans', 'Flawless', 'KPs', 'MyLearningLogs'],
+  MyWords: ['Favourite', 'Progress'],
+  OShuaLarKY: ['OShuaLarKY_FAV']
+};
+function getTablesForProject(project) {
+  return PROJECT_TABLES[project] || [];
+}
 function MSG(...args) {
   const msg = args.map(arg => {
     if (arg === null) return 'null';
@@ -38,7 +47,10 @@ const ID_FIELD = {
   DailyPlans: 'id',
   Flawless: 'id',
   KPs: 'uniqueId',
-  MyLearningLogs: 'id'
+  MyLearningLogs: 'id',
+  Favourite: 'word',
+  Progress: 'key',
+  OShuaLarKY_FAV: 'key'
 };
 
 const TIME_FIELD = {
@@ -47,18 +59,21 @@ const TIME_FIELD = {
   DailyPlans: 'statusUpdatedAt',
   Flawless: 'updatedAt',
   KPs: 'updatedAt',
-  MyLearningLogs: 'timestamp'
+  MyLearningLogs: 'timestamp',
+  Favourite: 'updatetime',
+  Progress: 'updatetime',
+  OShuaLarKY_FAV: 'updatedAt'
 };
 
-function openDB() {
+function openDB(p, version = DB_VERSION[p], project = p) {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    const request = version ? indexedDB.open(p, version) : indexedDB.open(p);
 
     request.onerror = (e) => reject(e.target.error);
 
     request.onupgradeneeded = (e) => {
       const db = e.target.result;
-      createStoresIfNeeded(db);
+      createStoresIfNeeded(db, project);
     };
 
     request.onsuccess = (e) => {
@@ -67,37 +82,56 @@ function openDB() {
   });
 }
 
-function createStoresIfNeeded(db) {
-  if (!db.objectStoreNames.contains('KPs')) {
-    const store = db.createObjectStore('KPs', { keyPath: 'uniqueId' });
-    store.createIndex('subject', 'subject');
+function createStoresIfNeeded(db, project) {
+  if (project === 'MyKPs') {
+    if (!db.objectStoreNames.contains('KPs')) {
+      const store = db.createObjectStore('KPs', { keyPath: 'uniqueId' });
+      store.createIndex('subject', 'subject');
+    }
+    if (!db.objectStoreNames.contains('AppConfig')) {
+      db.createObjectStore('AppConfig', { keyPath: 'id' });
+    }
+    if (!db.objectStoreNames.contains('DailyPlans')) {
+      const store = db.createObjectStore('DailyPlans', { keyPath: 'id', autoIncrement: true });
+      store.createIndex('date', 'date', { unique: false });
+    }
+    if (!db.objectStoreNames.contains('Announcements')) {
+      const store = db.createObjectStore('Announcements', { keyPath: 'id', autoIncrement: true });
+      store.createIndex('pinnedAt', 'pinnedAt', { unique: false });
+    }
+    if (!db.objectStoreNames.contains('Flawless')) {
+      const store = db.createObjectStore('Flawless', { keyPath: 'id', autoIncrement: true });
+      store.createIndex('date', 'date', { unique: true });
+    }
+    if (!db.objectStoreNames.contains('MyLearningLogs')) {
+      const store = db.createObjectStore('MyLearningLogs', { keyPath: 'id' });
+      store.createIndex('KPsId', 'KPsId');
+      store.createIndex('timestamp', 'timestamp');
+    }
+  } else if (project === 'MyWords') {
+    if (!db.objectStoreNames.contains('Favourite')) {
+      const store = db.createObjectStore('Favourite', { keyPath: 'word' });
+      store.createIndex('updatetime', 'updatetime');
+    }
+    if (!db.objectStoreNames.contains('Progress')) {
+      const store = db.createObjectStore('Progress', { keyPath: 'key' });
+      store.createIndex('updatetime', 'updatetime');
+    }
+  } else if (project === 'OShuaLarKY') {
+    if (!db.objectStoreNames.contains('items')) db.createObjectStore('items', { keyPath: 'key' });
+  } else {
+    console.warn('未知项目, 未创建任何表');
   }
-  if (!db.objectStoreNames.contains('AppConfig')) {
-    db.createObjectStore('AppConfig', { keyPath: 'id' });
-  }
-  if (!db.objectStoreNames.contains('DailyPlans')) {
-    const store = db.createObjectStore('DailyPlans', { keyPath: 'id', autoIncrement: true });
-    store.createIndex('date', 'date', { unique: false });
-  }
-  if (!db.objectStoreNames.contains('Announcements')) {
-    const store = db.createObjectStore('Announcements', { keyPath: 'id', autoIncrement: true });
-    store.createIndex('pinnedAt', 'pinnedAt', { unique: false });
-  }
-  if (!db.objectStoreNames.contains('Flawless')) {
-    const store = db.createObjectStore('Flawless', { keyPath: 'id', autoIncrement: true });
-    store.createIndex('date', 'date', { unique: true });
-  }
-  if (!db.objectStoreNames.contains('MyLearningLogs')) {
-    const store = db.createObjectStore('MyLearningLogs', { keyPath: 'id' });
-    store.createIndex('KPsId', 'KPsId');
-    store.createIndex('timestamp', 'timestamp');
-  }
+}
+
+function storeName(table) {
+  return table === 'OShuaLarKY_FAV' ? 'items' : table;
 }
 
 function getAllRecords(db, table) {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(table, 'readonly');
-    const req = tx.objectStore(table).getAll();
+    const tx = db.transaction(storeName(table), 'readonly');
+    const req = tx.objectStore(storeName(table)).getAll();
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -106,8 +140,8 @@ function getAllRecords(db, table) {
 function putRecords(db, table, records) {
   return new Promise((resolve, reject) => {
     if (!records.length) { resolve(); return; }
-    const tx = db.transaction(table, 'readwrite');
-    const store = tx.objectStore(table);
+    const tx = db.transaction(storeName(table), 'readwrite');
+    const store = tx.objectStore(storeName(table));
     let done = 0;
     records.forEach(rec => {
       const req = store.put(rec);
@@ -151,9 +185,17 @@ function apiRequest(url, data) {
   });
 }
 
-async function sync() {
+async function sync(p) {
  // consolea.innerHTML = '';
   //consoleb.innerHTML = '';
+  if (!p) {
+    p =  'MyKPs'; //暂时写一下  未来移除
+  }
+  const TABLES = getTablesForProject(p);
+  if (!TABLES.length) {
+    MSG('未知项目或项目无表可同步');
+    return;
+  }
   const token = localStorage.getItem('ON_MyKPs_Token');
   if (!token) {
     MSG('登录后才能同步 go to <a href="/MyKPs/api/DoLogin.html">Login</a> ');
@@ -165,7 +207,7 @@ async function sync() {
 
   let db;
   try {
-    db = await openDB();
+    db = await openDB(DB_NAMES[p] || p, DB_VERSION[p], p);
   } catch (e) {
     MSG('打开数据库失败:', e);
     throw e;
@@ -201,7 +243,7 @@ async function sync() {
 
   let idTimeResult;
   try {
-    idTimeResult = await apiRequest('/MyKPs/api/get.php', { tables: TABLES });
+    idTimeResult = await apiRequest('/MyKPs/api/get.php?proj='+p, { tables: TABLES });
    //MSG('[API] 服务器摘要获取成功');
   } catch (e) {
     MSG('Go to <a href="/MyKPs/api/DoLogin.html">Login</a>;获取服务器数据失败:', e.message);
@@ -268,7 +310,7 @@ async function sync() {
   let downloaded = {};
   if (totalDownload > 0) {
     try {
-      downloaded = await apiRequest('/MyKPs/api/fetch.php', { tables: downloadIds });
+      downloaded = await apiRequest('/MyKPs/api/fetch.php?proj='+p, { tables: downloadIds });
       MSG('下载成功!');
       const nowISO2 = new Date().toISOString();
       for (const table of TABLES) {
@@ -285,7 +327,7 @@ async function sync() {
   // 5. 上传
   if (totalUpload > 0) {
     try {
-      const uploadResult = await apiRequest('/MyKPs/api/post.php', { tables: uploadRecords });
+      const uploadResult = await apiRequest('/MyKPs/api/post.php?proj='+p, { tables: uploadRecords });
       MSG('上传:', uploadResult);
 
       if (uploadResult.results) {
@@ -298,9 +340,10 @@ async function sync() {
          // MSG(`${t}: 插入 ${inserted}, 更新 ${updated}, 跳过 ${skipped}`);
         }
         MSG(`云端更新总计: 插入 ${ins}, 更新 ${upd}, 跳过 ${skip}`);
-  } } catch (e) {   // ← 加上 catch
+  } } catch (e) {
     MSG('上传失败:', e.message);
     console.error(e);
+    if (p === 'OShuaLarKY') throw e;
   }
 } 
     
