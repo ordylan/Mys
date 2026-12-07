@@ -78,7 +78,9 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 *::-webkit-scrollbar-thumb { background: var(--color-scrollbar); border: 1px solid transparent; border-radius: 999px; background-clip: padding-box; }
 *::-webkit-scrollbar-thumb:hover { background-color: var(--color-neutral-600); }
 
-#root.practice-layout-active:not(.print-layout-active) { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+#root.practice-layout-active:not(.print-layout-active) { height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+#root.practice-layout-active:not(.print-layout-active) > .topbar,
+#root.practice-layout-active:not(.print-layout-active) > .practice-shell { min-width: 0; }
 #root.practice-layout-active:not(.print-layout-active) > .practice-shell { width: min(1400px, calc(100% - 30px)); height: auto; min-height: 0; margin: 0 auto; overflow: hidden; }
 .print-layout-active > .practice-shell { overflow: hidden; }
 
@@ -122,7 +124,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .auth-panel label { display: grid; gap: 5px; }
 .auth-panel .error { margin: 0; }
 .practice-shell.group-practice { width: min(1400px, calc(100% - 30px)); }
-.practice-shell { height: calc(100dvh - 58px); padding: 18px 0 12px; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; overflow: hidden; }
+.practice-shell { height: calc(100dvh - 58px); padding: 18px 0 12px; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; overflow: hidden; }
 h1, h2 { margin: 12px 0 6px; }
 h1 { font-size: 30px; }
 h2 { font-size: 22px; }

@@ -29,7 +29,8 @@ Mys Series consists of five independent modules, each serving a different aspect
 MyKPs helps me manage daily tasks, recurring plans, and learning priorities with a simple workflow. Its goal is to turn scattered intentions into a stable routine without making planning feel heavy.
 <img width="2040" height="1412" alt="MyKPs1" src="https://github.com/user-attachments/assets/ab5f99c5-2705-4085-8a7c-12d3c9ef74f1" />
 <img width="2303" height="1422" alt="MyKPs2" src="https://github.com/user-attachments/assets/5aaab2c5-6b94-4465-bee5-403d56e53173" />
-<img width="2003" height="1424" alt="MyKPs3" src="https://github.com/user-attachments/assets/d5553e10-7f01-4ec9-bce5-a588f896809a" />
+<img width="1597" height="1202" alt="MyKPs3-1" src="https://github.com/user-attachments/assets/71dd6e9d-63cd-4922-8ce0-0d7cd347e9d5" />
+<img width="1561" height="913" alt="MyKPs3-2" src="https://github.com/user-attachments/assets/463cb3e1-3696-49e9-b0e1-b59ae3ac2974" />
 
 #### WOT
 
