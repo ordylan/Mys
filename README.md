@@ -77,6 +77,11 @@ The postgraduate exam version of the OShuaLar! Have a nice grade!
 MyWords is meant for steady vocabulary growth. It focuses on repeated exposure, review, and active recall so that language learning stays manageable and fits into daily habits.(only code, without words data)
 <img width="2488" height="1426" alt="words" src="https://github.com/user-attachments/assets/7c0387b5-60ff-4371-9f8e-f9a3d723d2e7" />
 
+### MyMahjong
+
+Oh, it's here(in develop)!
+<img width="2460" height="1254" alt="MyMahjong" src="https://github.com/user-attachments/assets/1179ddea-afcc-471a-9f7c-da5cbbd20a21" />
+
 ### MyRECs
 
 MyRECs is for personal notes and record keeping. Its aim is to make capturing observations, ideas, and memories effortless, while keeping them easy to search and revisit later.

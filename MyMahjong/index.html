@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#073b2c">
+  <title>MyMahjong</title>
+  <style>
+      @font-face {
+            font-family: 'MyMahjong';
+            src: url('./mj.woff2') format('woff2');
+            font-weight: normal;
+            font-style: normal;
+        }
+
+    :root {
+      color-scheme: dark;
+      font-family: "Microsoft YaHei", system-ui, sans-serif;
+      --gold: #f5cd68;
+      --tile-back: rgba(3, 49, 37, .72);
+      --soft-white: #f4f3e8;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior-y: none; }
+    html { touch-action: pan-x pan-y; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+      color: var(--soft-white);
+      background: radial-gradient(ellipse at 50% 35%, #173d32 0, #091e19 58%, #06120f 100%);
+    }
+
+    .game-shell { width: min(1320px, 100%); }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 42px;
+      margin: 0 4px 10px;
+    }
+    .brand { margin: 0; font-size: clamp(16px, 2vw, 21px); letter-spacing: .12em; }
+    .topbar-actions { display: flex; gap: 8px; }
+    .topbar button, .control-button, .start-button {
+      border: 1px solid rgba(245, 205, 104, .72);
+      border-radius: 10px;
+      color: #fff4d0;
+      background: linear-gradient(180deg, rgba(24, 73, 57, .96), rgba(11, 48, 37, .96));
+      font: inherit;
+      cursor: pointer;
+      transition: transform .15s ease, border-color .15s ease, background .15s ease;
+    }
+    .topbar button { padding: 8px 13px; font-size: 13px; }
+    button:hover:not(:disabled) { transform: translateY(-2px); border-color: #fff0a8; }
+    button:disabled { opacity: .42; cursor: default; }
+
+    .table {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      min-height: 570px;
+      overflow: hidden;
+      isolation: isolate;
+      border: 10px solid #342a19;
+      border-radius: 34px;
+      background:
+        radial-gradient(ellipse at center, rgba(42, 139, 94, .94) 0%, rgba(19, 112, 73, .98) 50%, rgba(9, 78, 55, 1) 100%);
+      box-shadow: 0 20px 55px rgba(0, 0, 0, .48), inset 0 0 0 2px rgba(247, 211, 117, .38), inset 0 0 60px rgba(0, 0, 0, .2);
+    }
+    .table::before {
+      content: "";
+      position: absolute;
+      inset: 12px;
+      z-index: -1;
+      border: 1px solid rgba(244, 217, 153, .15);
+      border-radius: 24px;
+      pointer-events: none;
+    }
+    #players { position: absolute; inset: 0; }
+
+    .seat {
+      position: absolute;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 10px;
+      border-radius: 14px;
+      transition: background .2s, box-shadow .2s;
+    }
+    .seat.active { background: rgba(255, 224, 132, .08); box-shadow: 0 0 0 1px rgba(255, 224, 132, .52), 0 0 22px rgba(255, 224, 132, .14); }
+    .seat h3 { margin: 0; color: #fff1bd; font-size: 13px; font-weight: 650; text-shadow: 0 1px 3px #183026; }
+    .seat-0 { left: 50%; bottom: 1.5%; transform: translateX(-50%); width: min(82%, 940px); }
+    .seat-2 { left: 50%; top: 1%; transform: translateX(-50%); width: min(66%, 720px); }
+    .seat-1 { left: .8%; top: 50%; transform: translateY(-50%); width: 75px; }
+    .seat-3 { right: .8%; top: 50%; transform: translateY(-50%); width: 75px; }
+    .dealer-tag { margin-left: 4px; padding: 1px 5px; border-radius: 5px; color: #3a2a12; background: var(--gold); font-size: 10px; }
+
+    .hand { display: flex; align-items: center; justify-content: center; gap: clamp(2px, .35vw, 6px); }
+    .seat-0 .hand { width: 100%; flex-wrap: nowrap; }
+    .seat-2 .hand { max-width: 100%; flex-wrap: nowrap; }
+    .seat-1 .hand, .seat-3 .hand { flex-direction: column; gap: 4px; }
+    .tile {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: clamp(34px, 4.25vw, 60px);
+      height: clamp(48px, 6.4vw, 86px);
+      padding: 0;
+      border: 1.5px solid #dfb94b;
+      border-radius: 11px;
+      color: #163d30;
+      background: linear-gradient(145deg, #fffdf3, #e8dfc7);
+      box-shadow: 0 3px 6px rgba(0, 0, 0, .25), inset 0 1px 0 white;
+      font-family: "Apple Color Emoji", "Segoe UI Emoji", sans-serif;
+      font-size: clamp(25px, 3.2vw, 44px);
+      line-height: 1;
+      cursor: pointer;
+      user-select: none;
+    }
+    .tile[aria-pressed="true"] { transform: translateY(-9px); border-color: #f60000; box-shadow: 0 0 0 2px #f46e6e, 0 8px 12px rgba(0, 0, 0, .32); }
+    .tile.back {
+      width: clamp(20px, 2.8vw, 38px);
+      height: clamp(28px, 3.8vw, 52px);
+      border: 1.5px solid #edc94d;
+      border-radius: 8px;
+      background: var(--tile-back);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08), 0 2px 4px rgba(0, 0, 0, .2);
+      cursor: default;
+    }
+    .seat-1 .tile.back, .seat-3 .tile.back { width: 27px; height: 35px; border-radius: 7px; }
+    .seat-2 .tile.back { width: clamp(23px, 3vw, 40px); height: clamp(30px, 4vw, 52px); }
+
+    .extras { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px 12px; max-width: 100%; color: #e8dfbd; font-size: 12px; }
+    .melds, .flowers { display: inline-flex; gap: 3px; align-items: center; }
+    .mini-tile { font-family: "Apple Color Emoji", "Segoe UI Emoji", sans-serif; font-size: 18px; }
+    .river {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-content: center;
+      gap: 2px;
+      width: min(88%, 330px);
+      min-height: 24px;
+      padding: 3px;
+      border-radius: 8px;
+      background: rgba(3, 44, 32, .22);
+    }
+    .river-tile { font-family: "Apple Color Emoji", "Segoe UI Emoji", sans-serif; font-size: clamp(16px, 1.6vw, 23px); line-height: 1; }
+    .seat-0 .river { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); }
+    .seat-2 .river { position: absolute; top: calc(100% + 11px); left: 50%; transform: translateX(-50%); }
+    .seat-1 .river { position: absolute; left: calc(100% + 7px); top: 50%; transform: translateY(-50%); width: min(190px, 20vw); }
+    .seat-3 .river { position: absolute; right: calc(100% + 7px); top: 50%; transform: translateY(-50%); width: min(190px, 20vw); }
+
+    .table-center {
+      position: absolute;
+      left: 50%; top: 50%;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+      width: min(53%, 610px);
+      transform: translate(-50%, -50%);
+      text-align: center;
+    }
+    #status { color: #e9e2c9; font-size: clamp(11px, 1.15vw, 14px); text-shadow: 0 1px 3px #12382b; }
+    #controls { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 7px; }
+    .control-button { padding: 9px 15px; font-size: 14px; font-weight: 700; }
+    .start-button { padding: 12px 30px; color: #3a2a12; background: linear-gradient(180deg, #ffe99b, #e6b944); font-size: 17px; font-weight: 800; box-shadow: 0 7px 22px rgba(0, 0, 0, .24); }
+    .center-note { color: #f6e8bd; font-size: 13px; }
+    .table-footer { display: flex; justify-content: flex-end; margin-top: 8px; }
+    details { width: 100%; color: #c9c8b9; font-size: 12px; }
+    summary { cursor: pointer; }
+    #log { max-height: 220px; overflow: auto; line-height: 1.6; }
+    #advice { display: none; }
+
+    @media (max-width: 760px) {
+      body { padding: 8px; }
+      .table { min-height: 620px; aspect-ratio: auto; border-width: 7px; border-radius: 24px; }
+      .seat-0 { width: 96%; bottom: 2%; }
+      .seat-2 { width: 76%; top: 2%; }
+      .seat-1 { left: 0; width: 48px; }
+      .seat-3 { right: 0; width: 48px; }
+      .seat-1 .tile.back, .seat-3 .tile.back { width: 21px; height: 28px; }
+      .seat-0 .tile { width: clamp(22px, 6.25vw, 43px); height: clamp(39px, 11vw, 65px); border-radius: 7px; font-size: clamp(18px, 5vw, 29px); }
+      .seat-0 .hand { gap: 2px; }
+      .seat-2 .tile.back { width: clamp(18px, 5vw, 29px); height: 31px; }
+      .seat-2 .hand { gap: 3px; }
+      .seat h3 { font-size: 11px; }
+      .extras { font-size: 10px; }
+      .table-center { top: 49%; width: 62%; gap: 6px; }
+      .control-button { padding: 7px 10px; font-size: 12px; }
+      .river { width: min(95%, 260px); }
+      .seat-1 .river, .seat-3 .river { width: min(165px, 33vw); }
+      .seat-0 .river { bottom: calc(100% + 5px); }
+    }
+    @media (max-width: 430px) {
+      .topbar { margin-inline: 1px; }
+      .brand { letter-spacing: .04em; }
+      .topbar button { padding: 7px 9px; font-size: 11px; }
+      .table { min-height: 570px; }
+      .table-center { width: 60%; }
+      .seat-1 .river { left: calc(100% + 2px); }
+      .seat-3 .river { right: calc(100% + 2px); }
+      .seat-1 .tile.back, .seat-3 .tile.back { width: 18px; height: 25px; }
+    }
+
+    /* Simple, low-contrast table styling. */
+    body { padding: 0; color: #f3efd9; background: #173d30; }
+    .game-shell { width: min(100vw, 1440px); }
+    .topbar { position: absolute; z-index: 4; top: 8px; right: 12px; min-height: 0; margin: 0; }
+    .brand { display: none; }
+    .topbar button, .control-button, .start-button {
+      border: 1px solid #d6c477;
+      border-radius: 6px;
+      color: #f4edcf;
+      background: #285d46;
+      box-shadow: none;
+      transition: none;
+    }
+    button:hover:not(:disabled) { transform: none; }
+    .table {
+      min-height: 0;
+      border: 0;
+      border-radius: 0;
+      background: #246846;
+      box-shadow: none;
+    }
+    .table::before { display: none; }
+    .seat { padding: 0; gap: 4px; border-radius: 0; transition: none; }
+    .seat.active { background: transparent; box-shadow: none; }
+    .seat.active::after {
+      content: "";
+      position: absolute;
+      inset: -8px;
+      border: 2px solid rgba(238, 216, 145, .8);
+      border-radius: 12px;
+      pointer-events: none;
+    }
+    .seat h3 { display: none; }
+    .seat-0 { bottom: 3%; width: min(80%, 960px); }
+    .seat-2 { top: 2%; width: min(55%, 720px); }
+    .seat-1 { left: 2%; width: 40px; }
+    .seat-3 { right: 2%; width: 40px; }
+    .tile {
+      width: clamp(36px, 4.5vw, 62px);
+      height: clamp(56px, 15vh, 116px);
+      border: 1px solid #d6c477;
+      border-radius: 8px;
+      color: #284638;
+      background: #f6f1dc;
+      box-shadow: none;
+      font-size: clamp(44px, 5.7vw, 76px);
+      transition: none;
+      font-family: 'MyMahjong';
+    }
+    .tile:hover { transform: none; }
+    .tile:hover:not(:disabled) { border-color: #d6c477; }
+    .tile[aria-pressed="true"] { transform: none; border: 3px solid #b64848; box-shadow: none; }
+    .tile[aria-pressed="true"]:hover:not(:disabled) { border-color: #b64848; }
+    .tile.back {
+      width: clamp(22px, 2.8vw, 39px);
+      height: clamp(30px, 6vh, 48px);
+      border: 1px solid #d6c477;
+      border-radius: 8px;
+      background: #1d593d;
+      box-shadow: none;
+    }
+    .seat-1 .tile.back, .seat-3 .tile.back { width: 34px; height: 30px; border-radius: 7px; }
+    .seat-2 .tile.back { width: clamp(22px, 2.8vw, 39px); height: clamp(30px, 6vh, 48px); }
+    .extras {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      width: min(49vw, 665px);
+      height: clamp(46px, 15vh, 118px);
+      max-width: none;
+      border: 1px solid rgba(233, 220, 166, .65);
+      border-radius: 8px;
+      color: #f3efd9;
+      background: rgba(15, 57, 39, .42);
+      font-size: 14px;
+    }
+    .extras::before { content: ""; font-size: 18px; }
+    .seat-0 .extras { left: 50%; bottom: calc(100% + 5px); transform: translateX(-50%); }
+    .seat-2 .extras { left: 50%; top: calc(100% + 24px); transform: translateX(-50%); }
+    .seat-1 .extras { left: calc(100% + 18px); top: 50%; width: clamp(90px, 11vw, 150px); height: clamp(170px, 49vh, 390px); transform: translateY(-50%); }
+    .seat-3 .extras { right: calc(100% + 18px); top: 50%; width: clamp(90px, 11vw, 150px); height: clamp(170px, 49vh, 390px); transform: translateY(-50%); }
+    .flowers, .melds { justify-content: center; flex-wrap: wrap; }
+    .mini-tile { font-size: 18px; }
+    .river {
+      position: absolute;
+      left: 50%; top: 30%; bottom: auto; right: auto;
+      width: min(51vw, 700px);
+      height: 25%;
+      min-height: 90px;
+      padding: 26px 8px 8px;
+      transform: translateX(-50%);
+      border: 1px solid rgba(233, 220, 166, .65);
+      border-radius: 8px;
+      background: rgba(15, 57, 39, .32);
+      align-content: flex-start;
+    }
+    .river::before {
+      content: "牌河";
+      position: absolute;
+      top: 5px;
+      left: 0;
+      width: 100%;
+      color: #eadb9d;
+      font-size: 17px;
+      text-align: center;
+      font-family: 'MyMahjong';
+    }
+    .river-tile { font-size: clamp(18px, 2vw, 27px);font-family: 'MyMahjong'; }
+    .table-center { top: 58%; width: min(56%, 740px); gap: 8px; }
+    #status { color: #f3efd9; font-size: 13px; text-shadow: none; }
+    .control-button { min-width: 52px; padding: 8px 12px; font-size: 16px; }
+    .start-button { padding: 10px 24px; font-size: 18px; font-weight: 700; }
+    .center-note { min-height: 0; color: #f5df9b; font-size: clamp(14px, 1.5vw, 19px); font-weight: 600; }
+    #advice { display: block; }
+    .table-footer { display: none; }
+    .hint-window {
+      position: absolute;
+      z-index: 10;
+      top: 18%; left: 72%;
+      width: min(300px, 70vw);
+      height: min(320px, 60vh);
+      min-width: 180px;
+      min-height: 120px;
+      max-width: 90%;
+      max-height: 85%;
+      overflow: auto;
+      resize: both;
+      border: 1px solid #d6c477;
+      border-radius: 8px;
+      color: #f3efd9;
+      background: #1d593d;
+    }
+    .hint-window[hidden] { display: none; }
+    .hint-titlebar { display: flex; justify-content: space-between; align-items: center; padding: 6px 9px; border-bottom: 1px solid rgba(233, 220, 166, .55); cursor: move; user-select: none; touch-action: none; }
+    .hint-titlebar button { border: 0; color: #f3efd9; background: transparent; font-size: 20px; cursor: pointer; }
+    #advice { padding: 8px; }
+    #advice h3 { margin: 0 0 6px; font-size: 15px; }
+    #advice p, #advice li { margin: 4px 0; font-size: 12px; }
+
+    .settings-dialog {
+      width: min(680px, calc(100vw - 28px));
+      max-height: min(82vh, 760px);
+      padding: 18px;
+      border: 1px solid #d6c477;
+      border-radius: 10px;
+      color: #f3efd9;
+      background: #1d593d;
+    }
+    .settings-dialog::backdrop { background: rgba(0, 0, 0, .58); }
+    .settings-heading, .settings-log-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .settings-heading h2, .settings-log-heading h3 { margin: 0; }
+    .settings-dialog button { border: 1px solid #d6c477; border-radius: 5px; padding: 6px 10px; color: #f4edcf; background: #285d46; cursor: pointer; }
+    #settings-close { font-size: 20px; line-height: 1; }
+    .settings-option { display: flex; align-items: center; gap: 10px; margin: 18px 0; padding: 12px; border: 1px solid rgba(233, 220, 166, .45); border-radius: 7px; cursor: pointer; }
+    .settings-option input { width: 18px; height: 18px; accent-color: #d6c477; }
+    .settings-option span { display: grid; gap: 4px; }
+    .settings-option small { color: #d5dccd; }
+    .settings-log-heading { padding-top: 12px; border-top: 1px solid rgba(233, 220, 166, .45); }
+    #log { max-height: 48vh; overflow: auto; padding-left: 28px; line-height: 1.65; }
+    /* Compact, flat controls and surfaces. */
+    *, *::before, *::after { box-shadow: none !important; text-shadow: none !important; }
+    *:not(.win-medal) { border-radius: 3px !important; }
+    .win-medal { border-radius: 50% !important; }
+    .seat.active::after { border-radius: 3px !important; }
+    .topbar button, .control-button, .start-button { padding: 6px 9px; }
+    .control-button { min-width: 44px; padding: 5px 8px; font-size: 14px; }
+    .control-button.draw-button, .control-button.discard-button { color: #172f24; border-color: #b7c98b; background: #d3dfaa; }
+    .control-button.discard-button { color: #fff3df; border-color: #bb8b63; background: #a76d49; }
+    .table-center { z-index: 10; gap: 5px; }
+    .topbar { right: 10px; }
+    #settings-open { position: fixed; z-index: 6; top: 8px; right: 10px; }
+    #tip-open { position: fixed; z-index: 6; top: 8px; right: 88px; }
+    #controls { position: fixed; z-index: 11; top: 44px; left: 50%; width: max-content; max-width: calc(100vw - 16px); padding: 5px 8px; transform: translateX(-50%); flex-wrap: wrap; border: 1px solid rgba(233, 220, 166, .35); background: rgba(15, 57, 39, .62); }
+    #controls .control-button { background: rgba(40, 93, 70, .66); }
+    #controls .control-button.draw-button { background: rgba(211, 223, 170, .76); }
+    #controls .control-button.discard-button { background: rgba(167, 109, 73, .78); }
+    .settings-new-game { margin: 14px 0 4px; padding: 7px 12px; }
+    .win-card { padding: 24px 18px; }
+    .win-medal { animation: medal-arrive .75s cubic-bezier(.16, 1.4, .45, 1) both; }
+    .win-overlay { animation-duration: .3s; }
+    .tile.back { color: #dce8c5; font-family: 'MyMahjong', 'Segoe UI Symbol', sans-serif; font-size: clamp(18px, 2.4vw, 30px); }
+    body.immersive-mode .seat-0 .hand { height: clamp(56px, 15vh, 116px); }
+    .tile.immersive-tile { position: fixed; z-index: 20; touch-action: none; cursor: grab; }
+    .tile.immersive-tile:active { cursor: grabbing; }
+    .win-overlay[hidden] { display: none; }
+    .win-overlay { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; overflow: hidden; color: #fff4cf; background: radial-gradient(circle at center, rgba(91, 67, 25, .92), rgba(8, 24, 19, .98) 68%); animation: win-fade-in .55s ease-out both; }
+    .win-card { position: relative; display: grid; justify-items: center; gap: 12px; width: min(90vw, 560px); padding: 34px 24px; border: 1px solid rgba(255, 226, 139, .75); border-radius: 22px; background: linear-gradient(150deg, rgba(36, 79, 56, .96), rgba(13, 39, 31, .97)); box-shadow: 0 0 55px rgba(255, 208, 88, .3), inset 0 0 30px rgba(255, 235, 171, .08); text-align: center; }
+    .win-medal { display: grid; place-items: center; width: 150px; height: 150px; border: 7px double #fff0a5; border-radius: 50%; color: #7a4c10; background: radial-gradient(circle at 35% 28%, #fff8cc, #f8cf58 48%, #bd7624 82%); box-shadow: 0 0 0 9px rgba(245, 205, 104, .16), 0 0 42px rgba(255, 212, 83, .55); font-size: 76px; animation: medal-arrive .95s cubic-bezier(.16, 1.4, .45, 1) both, medal-glow 2s ease-in-out 1s infinite alternate; }
+    .win-title { margin: 4px 0 0; color: #ffe69a; font-size: clamp(30px, 8vw, 54px); letter-spacing: .12em; text-shadow: 0 3px 14px #000; }
+    .win-winner { margin: 0; font-size: clamp(20px, 5vw, 30px); font-weight: 800; }
+    .win-method { margin: 0; color: #e8ddb9; }
+    .win-overlay button { margin-top: 8px; padding: 10px 24px; border: 1px solid #f4d576; border-radius: 8px; color: #39260d; background: linear-gradient(#ffe99b, #dcae3d); font: inherit; font-weight: 800; cursor: pointer; }
+    @keyframes win-fade-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes medal-arrive { from { opacity: 0; transform: translateY(-70px) scale(.25) rotate(-35deg); } to { opacity: 1; transform: translateY(0) scale(1) rotate(0); } }
+    @keyframes medal-glow { from { filter: brightness(1); } to { filter: brightness(1.2); } }
+
+    @media (max-width: 760px) {
+      .table { min-height: 620px; aspect-ratio: auto; }
+      .seat-0 { width: 96%; bottom: 2%; }
+      .seat-2 { width: 76%; top: 2%; }
+      .seat-1 { left: 0; width: 38px; }
+      .seat-3 { right: 0; width: 38px; }
+      .seat-0 .tile { width: clamp(22px, 6.25vw, 43px); height: clamp(39px, 11vh, 65px); border-radius: 7px; font-size: clamp(30px, 8.5vw, 48px); }
+      .tile.immersive-tile { width: clamp(22px, 6.25vw, 43px); height: clamp(39px, 11vh, 65px); border-radius: 7px; font-size: clamp(30px, 8.5vw, 48px); }
+      .seat-2 .tile.back { width: clamp(18px, 5vw, 29px); height: 31px; }
+      .seat-1 .tile.back, .seat-3 .tile.back { width: 23px; height: 27px; }
+      .seat-1 .extras { left: calc(100% + 8px); width: 82px; height: 29vh; }
+      .seat-3 .extras { right: calc(100% + 8px); width: 82px; height: 29vh; }
+      .seat-0 .extras, .seat-2 .extras { width: 52vw; height: 8vh; }
+      .river { top: 34%; width: 54vw; height: 20%; }
+      .table-center { top: 58%; width: 66%; }
+      #controls { top: 42px; gap: 3px; padding: 3px 5px; }
+      #controls .control-button { min-width: 38px; padding: 4px 6px; font-size: 12px; }
+    }
+    @media (max-width: 430px) {
+      .table { min-height: 570px; }
+      #controls { top: 40px; }
+      #settings-open { top: 5px; right: 6px; }
+      #tip-open { top: 5px; right: 78px; }
+      .river { top: 36%; width: 53vw; min-height: 78px; }
+      .seat-1 .extras { left: calc(100% + 4px); width: 66px; }
+      .seat-3 .extras { right: calc(100% + 4px); width: 66px; }
+      .seat-1 .tile.back, .seat-3 .tile.back { width: 18px; height: 23px; }
+    }
+    @media (max-width: 760px) and (orientation: landscape) {
+      html, body { width: 100%; height: 100%; min-height: 0; overflow: hidden; overscroll-behavior: none; }
+      body { display: block; padding: 0; }
+      .game-shell { width: 100vw; height: 100vh; height: 100dvh; }
+      .table { width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; overflow: hidden; }
+      .seat-0 { bottom: 1%; width: 92%; }
+      .seat-2 { top: 1%; width: 62%; }
+      .seat-1 { left: 1%; width: 24px; }
+      .seat-3 { right: 1%; width: 24px; }
+      .seat-0 .tile, .tile.immersive-tile { width: clamp(24px, 4vw, 40px); height: clamp(36px, 11vh, 56px); font-size: clamp(28px, 7vh, 44px); }
+      .seat-2 .tile.back { width: clamp(15px, 2.5vw, 22px); height: clamp(20px, 6vh, 28px); font-size: 15px; }
+      .seat-1 .hand, .seat-3 .hand { gap: 1px; }
+      .seat-1 .tile.back, .seat-3 .tile.back { width: 18px; height: 14px; font-size: 12px; }
+      .seat-1 .extras, .seat-3 .extras { width: 58px; height: 34vh; }
+      .seat-0 .extras, .seat-2 .extras { width: 40vw; height: 6vh; min-height: 24px; font-size: 10px; }
+      .seat-0 .extras { bottom: calc(100% + 2px); }
+      .seat-2 .extras { top: calc(100% + 4px); }
+      .river { top: 27%; width: 54vw; height: 20%; min-height: 46px; padding: 18px 5px 4px; }
+      .river::before { top: 2px; font-size: 13px; }
+      .river-tile { font-size: clamp(14px, 2.4vh, 20px); }
+      .table-center { top: 57%; width: 46%; gap: 3px; }
+      #status { font-size: 10px; }
+      #center-message { font-size: 12px; }
+      #controls { top: 36px; width: max-content; max-width: calc(100vw - 12px); gap: 2px; padding: 2px 4px; }
+      #controls .control-button { min-width: 34px; padding: 3px 5px; font-size: 11px; }
+      #settings-open { top: 4px; right: 5px; padding: 4px 6px; font-size: 10px; }
+      #tip-open { top: 4px; right: 69px; padding: 4px 6px; font-size: 10px; }
+      .hint-window { max-width: calc(100vw - 12px); max-height: calc(100dvh - 12px); }
+    }
+    .revealed-tile {
+      width: clamp(17px, 2.4vw, 30px);
+      height: clamp(22px, 3.8vh, 34px);
+      padding: 0;
+      font-size: clamp(15px, 2.2vw, 28px);
+    }
+    .revealed-tile:disabled { opacity: 1; }
+    .seat-2 .tile.revealed-tile {
+      width: clamp(20px, 2.8vw, 36px);
+      height: clamp(25px, 3.8vh, 36px);
+      font-size: clamp(17px, 2.6vw, 34px);
+    }
+    @media (max-width: 760px) {
+      .revealed-tile {
+        width: clamp(14px, 3.6vw, 22px);
+        height: clamp(18px, 3.5vh, 26px);
+        font-size: clamp(12px, 3.2vw, 20px);
+      }
+      .seat-2 .tile.revealed-tile {
+        width: clamp(15px, 3.8vw, 24px);
+        height: clamp(20px, 3.6vh, 27px);
+        font-size: clamp(13px, 3.3vw, 21px);
+      }
+    }
+    @media (max-width: 760px) and (orientation: landscape) {
+      .revealed-tile {
+        width: clamp(12px, 2.2vw, 17px);
+        height: clamp(14px, 4.5vh, 21px);
+        font-size: clamp(11px, 2.1vw, 16px);
+      }
+      .seat-2 .tile.revealed-tile {
+        width: clamp(13px, 2.4vw, 19px);
+        height: clamp(16px, 4.8vh, 23px);
+        font-size: clamp(12px, 2.3vw, 18px);
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="game-shell">
+    <header class="topbar">
+      <h1 class="brand">MyMahjong</h1>
+      <div class="topbar-actions">
+        <button id="tip-open" type="button">Tip</button>
+        <button id="settings-open" type="button">Settings</button>
+      </div>
+    </header>
+    <section class="table" aria-label="麻将桌">
+      <div id="players"></div>
+      <div id="shared-river" class="river" aria-label="牌河"></div>
+      <div class="table-center">
+        <button id="start-game" class="start-button" type="button">投骰子</button>
+        <div id="status" aria-live="polite"></div>
+        <div id="controls"></div>
+        <div id="center-message" class="center-note" aria-live="polite"></div>
+      </div>
+      <aside id="hint-window" class="hint-window" hidden>
+        <div id="hint-drag-handle" class="hint-titlebar"><span>Tips</span><button id="hint-close" type="button" aria-label="关闭Tips">×</button></div>
+        <div id="advice" aria-live="polite"></div>
+      </aside>
+    </section>
+    <section id="win-overlay" class="win-overlay" role="dialog" aria-modal="true" aria-labelledby="win-title" hidden>
+      <div class="win-card">
+        <div class="win-medal" aria-hidden="true">🏆</div>
+        <h2 id="win-title" class="win-title">胡啦!</h2>
+        <p id="win-winner" class="win-winner"></p>
+        <p id="win-method" class="win-method"></p>
+        <button id="win-dismiss" type="button">好</button>
+      </div>
+    </section>
+    <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
+      <div class="settings-heading">
+        <h2 id="settings-title">Settings</h2>
+        <button id="settings-close" type="button" aria-label="关闭设置">×</button>
+      </div>
+      <button id="new-game" class="settings-new-game" type="button">Start New Game</button>
+      <label class="settings-option">
+        <input id="immersive-mode" type="checkbox">
+        <span><strong>Immersive Mode</strong></span>
+      </label>
+      <div class="settings-log-heading">
+        <h3>Game Log</h3>
+        <button id="export-log" type="button">Export Log</button>
+      </div>
+      <ol id="log" aria-live="polite"></ol>
+    </dialog>
+  </main>
+  <script src="mahjong-ai-v2.1.js"></script>
+  <script src="mahjong-sim.js"></script>
+</body>
+</html>
