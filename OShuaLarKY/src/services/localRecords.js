@@ -73,6 +73,24 @@ export async function dbPut(dbName, key, value) {
   });
 }
 
+export async function dbDelete(dbName, key) {
+  const db = await openDB(dbName);
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(STORE, 'readwrite').objectStore(STORE).delete(key);
+    request.onsuccess = resolve;
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export function readWordFavorite(word) {
+  return dbGet(FAV_DB_NAME, `word:${String(word).toLowerCase()}`);
+}
+
+export function saveWordFavorite(word, record) {
+  const key = `word:${String(word).toLowerCase()}`;
+  return record ? dbPut(FAV_DB_NAME, key, record) : dbDelete(FAV_DB_NAME, key);
+}
+
 export async function saveLocalRecords(ids, pending) {
   for (const id of [...new Set((ids || []).map(String))]) {
     const changes = pending.get(id);

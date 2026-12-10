@@ -3,7 +3,14 @@ declare(strict_types=1);
 
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
+header('Access-Control-Allow-Headers: Authorization, Content-Type');
+header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
 header('Cache-Control: no-store');
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
 
 if (empty($_GET['proj'])) $_GET['proj'] = 'OShuaLarKY';
 $myKpsConfig = __DIR__ . '/../../MyKPs/api/config.php';
@@ -77,6 +84,17 @@ function decodeQuestion(array $row): array {
     }
     foreach (['content_html', 'explanation_html'] as $field) {
         if (isset($row[$field]) && is_string($row[$field])) {
+            $row[$field] = preg_replace_callback(
+                '/<a\b[^>]*>.*?<\/a\s*>/is',
+                static function (array $match): string {
+                    if (preg_match('/\bhref\s*=\s*(["\'])(.*?)\1/is', $match[0], $href)
+                        && preg_match('~(?:^|/)downloadVoice\.action(?:[?#]|$)~i', html_entity_decode($href[2], ENT_QUOTES | ENT_HTML5, 'UTF-8'))) {
+                        return '';
+                    }
+                    return $match[0];
+                },
+                $row[$field]
+            );
             $row[$field] = preg_replace(
                 '/(<img\b[^>]*?)\s+width\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i',
                 '$1',
@@ -192,6 +210,7 @@ try {
             ['key' => '408', 'name' => '408'],
             ['key' => 'math1', 'name' => 'Math I'],
             ['key' => '13', 'name' => 'English I'],
+            ['key' => 'liuji', 'name' => 'CET 6'],
         ];
         respond(['subjects' => $subjects]);
     }

@@ -24,15 +24,25 @@ function resizeBasket(event) {
 function stopBasketResize() { resizingBasket = false; }
 function onRouteChange() { app.restoreRoute(); }
 function onConfirmKeydown(event) { if (event.key === 'Escape' && state.confirmDialog) app.resolveConfirm(null); }
+function onLookupUnauthorized() { state.view = 'login'; }
 onMounted(() => {
+  window.__oshualarkyAndroidBack = () => {
+    if (state.confirmDialog) { app.resolveConfirm(null); return true; }
+    if (location.hash && location.hash !== '#/') { history.back(); return true; }
+    return false;
+  };
+  app.setZoomLevel(state.zoomLevel);
+  window.addEventListener('resize', app.updateLayoutViewportHeight);
+  window.visualViewport?.addEventListener('resize', app.updateLayoutViewportHeight);
   window.addEventListener('popstate', onRouteChange);
   window.addEventListener('hashchange', onRouteChange);
   window.addEventListener('keydown', onConfirmKeydown);
+  window.addEventListener('oshualarky:unauthorized', onLookupUnauthorized);
   const localhost = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) || location.hostname.endsWith('.localhost');
-  if ('serviceWorker' in navigator && !localhost) window.addEventListener('load', () => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).catch(() => {}), { once: true });
+  if ('serviceWorker' in navigator && !localhost && import.meta.env.VITE_ANDROID_APP !== 'true') window.addEventListener('load', () => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).catch(() => {}), { once: true });
   app.initialize();
 });
-onUnmounted(() => { window.removeEventListener('popstate', onRouteChange); window.removeEventListener('hashchange', onRouteChange); window.removeEventListener('keydown', onConfirmKeydown); });
+onUnmounted(() => { delete window.__oshualarkyAndroidBack; window.removeEventListener('popstate', onRouteChange); window.removeEventListener('hashchange', onRouteChange); window.removeEventListener('keydown', onConfirmKeydown); window.removeEventListener('oshualarky:unauthorized', onLookupUnauthorized); window.removeEventListener('resize', app.updateLayoutViewportHeight); window.visualViewport?.removeEventListener('resize', app.updateLayoutViewportHeight); });
 </script>
 
 <template>

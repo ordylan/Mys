@@ -1,12 +1,35 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { SUBJECTS } from '../services/appController.js';
 const props = defineProps({ app: { type: Object, required: true } });
 const { state } = props.app;
 const selected = id => state.printBasket.some(item => String(item.id) === String(id));
 const countText = computed(() => state.paperSearch.trim() ? `${props.app.rankedExams.value.length} matching / ${state.exams.length} available` : `${state.exams.length} available`);
+const moreButton = ref(null);
+const moreMenu = ref(null);
+const moreMenuStyle = ref({});
 let suppressClickUntil = 0;
 let touchSelection = null;
+function positionMoreMenu() {
+  if (!state.printMenuOpen || !moreButton.value || !moreMenu.value) return;
+  const margin = 8; const bounds = moreButton.value.getBoundingClientRect(); const menu = moreMenu.value.getBoundingClientRect();
+  const width = Math.min(menu.width, window.innerWidth - margin * 2);
+  const left = Math.max(margin, Math.min(bounds.right - width, window.innerWidth - width - margin));
+  const below = window.innerHeight - bounds.bottom - margin;
+  const top = below >= Math.min(menu.height, window.innerHeight - margin * 2)
+    ? bounds.bottom + 6
+    : Math.max(margin, bounds.top - Math.min(menu.height, window.innerHeight - margin * 2) - 6);
+  moreMenuStyle.value = { left: `${left}px`, top: `${top}px`, maxWidth: `${window.innerWidth - margin * 2}px`, maxHeight: `${window.innerHeight - margin * 2}px` };
+}
+async function toggleMoreMenu() {
+  state.printMenuOpen = !state.printMenuOpen;
+  if (state.printMenuOpen) { await nextTick(); positionMoreMenu(); }
+}
+function openSettings() { state.printMenuOpen = false; state.settingsOpen = true; }
+function onViewportChange() { positionMoreMenu(); }
+function onOutsidePointer(event) {
+  if (state.printMenuOpen && !event.target.closest('.more-wrap')) state.printMenuOpen = false;
+}
 function titleParts(title) {
   const text = String(title || ''); const searchTerms = props.app.terms.value;
   if (!searchTerms.length) return [{ text, match: false }];
@@ -69,6 +92,11 @@ onMounted(() => {
   shell.addEventListener('touchstart', onTouchStart, { passive: true }); shell.addEventListener('touchmove', onTouchMove, { passive: false });
   shell.addEventListener('touchend', onTouchEnd, { passive: true }); shell.addEventListener('touchcancel', onTouchEnd, { passive: true });
 });
+onMounted(() => {
+  window.addEventListener('resize', onViewportChange);
+  window.addEventListener('scroll', onViewportChange, true);
+  document.addEventListener('pointerdown', onOutsidePointer);
+});
 onMounted(async () => {
   if (!state.restoreHomePosition) return;
   await nextTick();
@@ -79,15 +107,20 @@ onMounted(async () => {
     state.restoreHomePosition = false;
   });
 });
-onUnmounted(() => { clearTimeout(touchSelection?.timer); document.body.classList.remove('paper-drag-selecting'); });
+onUnmounted(() => {
+  clearTimeout(touchSelection?.timer); document.body.classList.remove('paper-drag-selecting');
+  window.removeEventListener('resize', onViewportChange); window.removeEventListener('scroll', onViewportChange, true);
+  document.removeEventListener('pointerdown', onOutsidePointer);
+});
 </script>
 <template>
   <header class="topbar"><div class="brand"><b>OShuaLarKY</b></div><div class="topbar-actions">
-    <div class="more-wrap"><button class="quiet" :aria-expanded="state.printMenuOpen" @click="state.printMenuOpen = !state.printMenuOpen">More▾</button>
-      <div v-if="state.printMenuOpen" class="more-menu"><button class="more-action" :disabled="state.syncBusy" @click="app.syncFavorites">{{ state.syncBusy ? 'Syncing…' : 'Sync' }}</button><label><input v-model="state.printMode" type="checkbox" @change="state.printMenuOpen = false"> Print Mode</label><label><input :checked="state.darkMode" type="checkbox" @change="app.setDarkMode($event.target.checked)"> Dark mode</label><small v-if="state.syncMessage" class="sync-message">{{ state.syncMessage }}</small></div>
+    <div class="more-wrap"><button ref="moreButton" class="quiet" :aria-expanded="state.printMenuOpen" @click="toggleMoreMenu">More▾</button>
+      <div v-if="state.printMenuOpen" ref="moreMenu" class="more-menu" :style="moreMenuStyle"><button class="more-action" :disabled="state.syncBusy" @click="app.syncFavorites">{{ state.syncBusy ? 'Syncing…' : 'Sync' }}</button><label><input v-model="state.printMode" type="checkbox" @change="state.printMenuOpen = false"> Print Mode</label><button class="more-settings" @click="openSettings">Settings</button></div>
     </div><button class="quiet" @click="app.navigate('favorites')">Fav. <span>{{ app.favorites.value.length }}</span></button>
   </div></header>
   <main class="shell">
+    <p v-if="state.syncBusy || state.syncMessage" class="sync-result" role="status" aria-live="polite">{{ state.syncBusy ? 'Syncing…' : state.syncMessage }}</p>
     <section class="control-panel"><div class="subject-tabs"><button v-for="subject in SUBJECTS" :key="subject.key" class="subject-tab" :class="{ active: state.subject === subject.key }" @click="state.subject = subject.key; app.loadExams()">{{ subject.name }}</button></div>
       <div class="generate-row"><label>Random <input v-model.number="state.randomCount" type="number" min="1" max="100"></label><button class="primary" @click="app.openPaper(null, true)">Go!</button></div>
     </section>
@@ -103,4 +136,12 @@ onUnmounted(() => { clearTimeout(touchSelection?.timer); document.body.classList
       <div v-else-if="!app.rankedExams.value.length" class="empty">No papers match those keywords.</div>
     </div>
   </main>
+  <div v-if="state.settingsOpen" class="settings-backdrop" @click.self="state.settingsOpen = false">
+    <section class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <header class="settings-head"><h2 id="settings-title">Settings</h2><button class="quiet" aria-label="Close settings" @click="state.settingsOpen = false">×</button></header>
+      <label class="settings-row"><span>Dark mode</span><input :checked="state.darkMode" type="checkbox" @change="app.setDarkMode($event.target.checked)"></label>
+      <div class="settings-row zoom-row"><span>Page zoom</span><div class="zoom-controls"><button aria-label="Zoom out" :disabled="state.zoomLevel <= 75" @click="app.setZoomLevel(state.zoomLevel - 5)">−</button><output>{{ state.zoomLevel }}%</output><button aria-label="Zoom in" :disabled="state.zoomLevel >= 150" @click="app.setZoomLevel(state.zoomLevel + 5)">+</button><button class="zoom-reset" :disabled="state.zoomLevel === 100" @click="app.setZoomLevel(100)">Reset</button></div></div>
+      <p class="settings-hint">Adjust the page size from 75% to 150%.</p>
+    </section>
+  </div>
 </template>

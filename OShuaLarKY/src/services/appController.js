@@ -3,8 +3,9 @@ import { disable as disableDarkReader, enable as enableDarkReader } from 'darkre
 import { api, hasAuthToken, login } from './apiAuth.js';
 import { cacheExams, cachePaper, cacheQuestion, loadLocalRecords, readCachedExams, readCachedPaper, readCachedQuestion, readCategories, readPrintBasket, saveCategories, saveLocalRecords, savePrintBasket } from './localRecords.js';
 import { generatePrintDocument as createPrintDocument } from './printDocument.js';
+import { resolveMediaUrl } from './mediaUrl.js';
 
-export const SUBJECTS = [{ key: '408', name: '408' }, { key: 'math1', name: 'Math I' }, { key: '13', name: 'English I' }];
+export const SUBJECTS = [{ key: '408', name: '408' }, { key: 'math1', name: 'Math I' }, { key: '13', name: 'English I' }, { key: 'liuji', name: 'CET 6' }];
 const defaultCategories = ['Important', 'Mistake', 'Mastered'];
 
 export function createAppController() {
@@ -14,7 +15,8 @@ export function createAppController() {
     homeScrollY: 0, homeScrollTop: 0, restoreHomePosition: false, practiceReturnToHome: false, categories: [...defaultCategories], studyToolsOpen: false, randomCount: 10,
     printMode: false, printMenuOpen: false, printBasket: readPrintBasket(), printAnswerMode: 'bottom', paperSearch: '',
     loginError: '', loginBusy: false, loading: false, studyToolsDismissed: false, confirmDialog: null,
-    darkMode: localStorage.getItem('OShuaLarKY_Dark') === 'true', syncBusy: false, syncMessage: ''
+    darkMode: localStorage.getItem('OShuaLarKY_Dark') === 'true', syncBusy: false, syncMessage: '', settingsOpen: false,
+    zoomLevel: Math.max(75, Math.min(150, Number(localStorage.getItem('OShuaLarKY_Zoom')) || 100))
   });
   const terms = computed(() => [...new Set(state.paperSearch.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean))]);
   const rankedExams = computed(() => {
@@ -97,7 +99,7 @@ export function createAppController() {
     syncScriptPromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
       //script.src = `/MyKPs/api/sync.js?t=${Date.now()}`;
-      script.src = `/MyKPs/api/sync.js`;
+      script.src = import.meta.env.VITE_SYNC_SCRIPT_URL || `/MyKPs/api/sync.js`;
       script.onload = () => typeof window.sync === 'function' ? resolve() : reject(new Error('Sync function was not registered'));
       script.onerror = () => reject(new Error('Unable to load /MyKPs/api/sync.js'));
       document.head.appendChild(script);
@@ -304,7 +306,7 @@ export function createAppController() {
   function imageUrls(html = '') {
     if (!html || typeof DOMParser === 'undefined') return [];
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    return [...new Set([...doc.querySelectorAll('img[src],img[data-src]')].map(img => img.getAttribute('src') || img.getAttribute('data-src')).filter(src => src && !src.startsWith('data:')).map(src => new URL(src, location.href).href))];
+    return [...new Set([...doc.querySelectorAll('img[src],img[data-src]')].map(img => img.getAttribute('src') || img.getAttribute('data-src')).filter(src => src && !src.startsWith('data:')).map(resolveMediaUrl))];
   }
   function preloadQuestionImages(questions = []) {
     questions.flatMap(questionParts).forEach(question => [question.content_html, question.explanation_html].flatMap(imageUrls).forEach(url => {
@@ -474,9 +476,18 @@ export function createAppController() {
       clearTimeout(saveTimer);
       if (pending.size) await saveLocal([...pending.keys()]);
       await loadSyncScript();
-      await window.sync('OShuaLarKY');
+      const syncMessages = [];
+      const originalConsoleLog = console.log;
+      console.log = (...args) => {
+        if (args.length === 1 && typeof args[0] === 'string' && args[0].length <= 500 && !args[0].startsWith('上传:')) syncMessages.push(args[0]);
+        originalConsoleLog.apply(console, args);
+      };
+      let result;
+      try { result = await window.sync('OShuaLarKY'); }
+      finally { console.log = originalConsoleLog; }
       state.records = await loadLocalRecords();
-      state.syncMessage = 'Sync complete';
+      const summary = typeof result === 'string' ? result : result?.aa;
+      state.syncMessage = [...new Set(syncMessages.filter(Boolean))].join('\n') || summary || 'Sync completed (no details returned)';
     } catch (error) {
       state.syncMessage = `Sync failed: ${error.message}`;
     } finally { state.syncBusy = false; }
@@ -486,6 +497,16 @@ export function createAppController() {
     try { localStorage.setItem('OShuaLarKY_Dark', String(state.darkMode)); } catch { /* Storage is optional. */ }
     if (state.darkMode) enableDarkReader({ brightness: 100, contrast: 90, sepia: 10 });
     else disableDarkReader();
+  }
+  function setZoomLevel(level) {
+    state.zoomLevel = Math.max(75, Math.min(150, Number(level) || 100));
+    try { localStorage.setItem('OShuaLarKY_Zoom', String(state.zoomLevel)); } catch { /* Storage is optional. */ }
+    updateLayoutViewportHeight();
+    document.documentElement.style.zoom = `${state.zoomLevel}%`;
+  }
+  function updateLayoutViewportHeight() {
+    const zoomFactor = state.zoomLevel / 100;
+    document.documentElement.style.setProperty('--zoomed-viewport-height', `${window.innerHeight / zoomFactor}px`);
   }
   async function toggleFavorite() {
     const question = currentQuestion(); const record = questionRecord(question.id);
@@ -500,6 +521,6 @@ export function createAppController() {
 
   return { state, categories: state.categories, defaultCategories, terms, rankedExams, favorites, historyLog, answerHistory, questionRecord, questionParts, currentQuestion, answerValue, isSubmitted,
     initialize, loadExams, navigate, openPaper, signIn, writeRoute, restoreRoute, loadMissingQuestionData, saveDraft, submitQuestion, toggleSubmittedCorrect, toggleExcluded, toggleBasket,
-    syncFavorites, setDarkMode, confirm, resolveConfirm,
+    syncFavorites, setDarkMode, setZoomLevel, updateLayoutViewportHeight, confirm, resolveConfirm,
     saveBasket, generatePrintDocument, openFavorite, backFromQuestion, backFromPractice, setIndex, toggleFavorite, setCategory, setNote, flushCurrentNote, removeFavorite, addCategory, removeCategory, reorderBasket };
 }
