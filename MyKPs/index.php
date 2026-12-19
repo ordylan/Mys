@@ -1,10 +1,17 @@
 <?php
 //导出json不完全暂不修复
+
+
+// If no 'kps' parameter is provided, show a lightweight landing page with links
+// instead of forcing an immediate redirect. This is more tolerant when files are
+// opened directly or service-worker/cache issues exist. If you prefer the old
+// behavior, uncomment the header() lines below.
+/*
 if (!isset($_GET['kps'])) {
-    /*
-    header('Location: ToDos.php', true, 302);
+
+    header('Location: NNTT.php', true, 302);
     exit;
-    */
+    
     echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
     echo '<title>MyKPs — landing</title>';
     echo '<link rel="shortcut icon" href="MyKPs.ico" type="image/vnd.microsoft.icon">
@@ -17,7 +24,7 @@ if (!isset($_GET['kps'])) {
     echo '<script>if(window.location.search.indexOf("kps")===-1){window.location.href="ToDos.php";}</script>';
     echo '</div></body></html>';
     exit;
-}
+} */
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -30,18 +37,89 @@ if (!isset($_GET['kps'])) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>KPs Do</title>
     <style>
-        body { font-family: Arial, sans-serif; font-size: 14px; margin: 15px; background-color: #f5f5f5; }
-        .container { max-width: 1000px; margin: 0 auto; background-color: #fff; padding: 15px; border-radius: 6px; box-shadow: 0 1px 5px rgba(0,0,0,0.1); }
-        h1 { text-align: center; color: #333; font-size: 1.5em; margin-top: 10px; margin-bottom: 15px; }
-        .button-group { text-align: center; margin-bottom: 15px; }
-        button { padding: 6px 12px; font-size: 14px; margin: 0 5px; background-color: #4CAF50; color: white; border: none; border-radius: 3px; cursor: pointer; }
-        button:hover { background-color: #45a049; }
-        #importBtn { background-color: #FF9800; } #importBtn:hover { background-color: #F57C00; }
-        #exportBtn { background-color: #2196F3; } #exportBtn:hover { background-color: #1976D2; }
-        #cleara { background-color: red; }
-        #viewLogBtn { background-color: #9c27b0; } #viewLogBtn:hover { background-color: #7b1fa2; }
-        #manageBtn { background-color: #673AB7; } #manageBtn:hover { background-color: #512DA8; }
-        #fileInput { display: none; }
+        body {
+            font-family: Arial, sans-serif;
+            font-size: 14px;
+            margin: 15px;
+            background-color: #f5f5f5;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background-color: #fff;
+            padding: 15px;
+            border-radius: 6px;
+            box-shadow: 0 1px 5px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            text-align: center;
+            color: #333;
+            font-size: 1.5em;
+            margin-top: 10px;
+            margin-bottom: 15px;
+        }
+
+        .button-group {
+            text-align: center;
+            margin-bottom: 15px;
+        }
+
+        button {
+            padding: 6px 12px;
+            font-size: 14px;
+            margin: 0 5px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background-color: #45a049;
+        }
+
+        #importBtn {
+            background-color: #FF9800;
+        }
+
+        #importBtn:hover {
+            background-color: #F57C00;
+        }
+
+        #exportBtn {
+            background-color: #2196F3;
+        }
+
+        #exportBtn:hover {
+            background-color: #1976D2;
+        }
+
+        #cleara {
+            background-color: red;
+        }
+
+        #viewLogBtn {
+            background-color: #9c27b0;
+        }
+
+        #viewLogBtn:hover {
+            background-color: #7b1fa2;
+        }
+
+        #manageBtn {
+            background-color: #673AB7;
+        }
+
+        #manageBtn:hover {
+            background-color: #512DA8;
+        }
+
+        #fileInput {
+            display: none;
+        }
 
         table {
             width: 100%;
@@ -275,9 +353,9 @@ if (!isset($_GET['kps'])) {
         <h1>KPs Do</h1>
         <div id="announcement" style="margin-bottom:15px;padding:10px;border:1px solid #ccc;border-radius:5px;background-color:#f0f8ff;text-align:center;font-size:14px;">
             <strong>Announcement</strong><br>
-            Hi there! For cloud data sync, please goto <a href="ToDos.php">[任务表]</a> ! 
+            Hi there! <b style="font-size: larger;">More features in <a href="ToDos.php">[任务表]</a>! </b> For cloud data sync, please goto <a href="ToDos.php">[任务表]</a> ! 
             <hr>
-            <a href="ToDos.php">[任务表]</a> <a href="weekly-report.html" target="_blank">[学习周报]</a>
+            <a href="ToDos.php">[任务表]</a> <!--<a href="weekly-report.html" target="_blank">[学习周报]</a>-->
         </div>
 
         <div id="urgentSection">
@@ -304,8 +382,8 @@ if (!isset($_GET['kps'])) {
         </table>
 
        <!--<button id="initButton">(Re)Start</button>-->
-        <button id="exportBtn">Export</button>
-        <button id="importBtn">Import</button>
+        <button id="exportBtn" style="display: none;">Export</button>
+        <button id="importBtn" style="display: none;">Import</button>
       <!--  <button id="cleara">CLEAR the DATA</button>-->
     </div>
 
@@ -318,7 +396,6 @@ if (!isset($_GET['kps'])) {
         </div>
     </div>
 
-    <!-- 云存档弹窗-旧版全量同步 -->
     <div id="cloudModal">
         <div class="cloud-modal-content">
             <span class="close" id="cloudClose">&times;</span>
@@ -350,7 +427,7 @@ if (!isset($_GET['kps'])) {
     <div id="manageModal">
         <div class="modal-content">
             <div style="display:flex;align-items:center;justify-content:flex-start;gap:10px;margin-bottom:8px;">
-                <h2 style="margin:0;">Manage Subjects & Topics (Drag to reorder) 【应该没问题了修了好几次!!】</h2>
+                <h2 style="margin:0;">Manage Subjects & Topics (Drag to reorder) 【问题大了, 先不修复】</h2>
             </div>
             <button id="addSubjectBtn">+ Add Subject</button>
             <div id="subjectList"></div>
@@ -370,7 +447,7 @@ if (!isset($_GET['kps'])) {
 
             function generateId() {
                 const now = Date.now();
-                let id = Math.floor((now - ID_EPOCH) / 100); 
+                let id = Math.floor((now - ID_EPOCH) / 100);
                 if (id <= lastId) {
                     id = lastId + 1;
                 }
@@ -503,16 +580,16 @@ if (!isset($_GET['kps'])) {
                 });
             }
 
-            async function renderTableAndUrgent() {
+async function renderTableAndUrgent() {
                 if (!appConfig) appConfig = await getConfig();
+                const displaySubjects = appConfig.subjects.filter(s => s.key !== 'enjoy');  // ← 新增一行
                 const allTopics = await getAllTopics();
                 const topicsMap = {};
                 allTopics.forEach(t => topicsMap[t.uniqueId] = t);
 
                 const thead = document.querySelector('#knowledgeTable thead');
-                thead.innerHTML = '<tr>' + appConfig.subjects.map(s => `<th>${s.displayName}</th>`).join('') + '</tr>';
-
-                const maxRows = Math.max(...appConfig.subjects.map(s => s.kps.length));
+                thead.innerHTML = '<tr>' + displaySubjects.map(s => `<th>${s.displayName}</th>`).join('') + '</tr>';
+                const maxRows = Math.max(...displaySubjects.map(s => s.kps.length));
                 const tbody = document.querySelector('#knowledgeTable tbody');
                 tbody.innerHTML = '';
 
@@ -521,7 +598,7 @@ if (!isset($_GET['kps'])) {
 
                 for (let row = 0; row < maxRows; row++) {
                     const tr = document.createElement('tr');
-                    appConfig.subjects.forEach(subj => {
+                    displaySubjects.forEach(subj => {
                         const td = document.createElement('td');
                         const defId = subj.kps[row];
                         if (defId != null) {

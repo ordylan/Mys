@@ -1038,9 +1038,13 @@ function getTrendChartConfig(isZoomed = false) {
     endDateEl.addEventListener('input', debounceDateChange);
   }
 
+  // Set to false to use the original getLogs response during rollout or rollback.
+  const USE_NNTT_SUMMARY_QUERY = true;
+
   async function fetchLearningLogs(startISO, endISO){
     const API_BASE = 'https://on.ordylan.com/MyKPs/api/NNTT_api.php?proj=MyKPs';
-    const url = `${API_BASE}&action=getLogs&start=${startISO}&end=${endISO}`;
+    const summaryParam = USE_NNTT_SUMMARY_QUERY ? '&summary=1' : '';
+    const url = `${API_BASE}&action=getLogs&start=${encodeURIComponent(startISO)}&end=${encodeURIComponent(endISO)}${summaryParam}`;
     const token = localStorage.getItem('ON_MyKPs_Token');
     const headers = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = 'KaoYanBiSheng ' + token;
@@ -1053,6 +1057,7 @@ function getTrendChartConfig(isZoomed = false) {
       }
       const json = await res.json();
       if (json && json.error) throw new Error(json.error);
+      if (USE_NNTT_SUMMARY_QUERY && json && json.summaryVersion === 1) return json;
       return Array.isArray(json) ? json : (json && Array.isArray(json.logs) ? json.logs : []);
     } catch (err) {
       console.warn('Learning API unavailable, falling back to task data.', err);
@@ -1096,6 +1101,12 @@ function getTrendChartConfig(isZoomed = false) {
   }
 
   function buildActiveTimeData(items = []) {
+    if (items && items.summaryVersion === 1 && items.activeTime) {
+      return {
+        learningMinutes: items.activeTime.learningMinutes || Array(144).fill(0),
+        enjoyMinutes: items.activeTime.enjoyMinutes || Array(144).fill(0)
+      };
+    }
     const learningMinutes = Array(144).fill(0);
     const enjoyMinutes = Array(144).fill(0);
     (items || []).forEach(item => {
@@ -1281,6 +1292,21 @@ function getTrendChartConfig(isZoomed = false) {
   }
 
   function buildLearningStats(items = [], dates = []){
+    if (items && items.summaryVersion === 1) {
+      const byDate = { ...(items.byDate || {}) };
+      const enjoyByDate = { ...(items.enjoyByDate || {}) };
+      dates.forEach(date => {
+        if (!(date in byDate)) byDate[date] = 0;
+        if (!(date in enjoyByDate)) enjoyByDate[date] = 0;
+      });
+      return {
+        byDate,
+        enjoyByDate,
+        byCategory: { ...(items.byCategory || {}) },
+        byKp: { ...(items.byKp || {}) },
+        kpSubjectMap: { ...(items.kpSubjectMap || {}) }
+      };
+    }
     const byDate = {};
      const enjoyByDate = {};  
     const byCategory = {};
@@ -1402,7 +1428,11 @@ function getTrendChartConfig(isZoomed = false) {
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const durationByDate = {};
 
-    (items || []).forEach(item => {
+    if (items && items.summaryVersion === 1) {
+      Object.entries(items.byDate || {}).forEach(([date, minutes]) => {
+        durationByDate[date] = Number(minutes) || 0;
+      });
+    } else (items || []).forEach(item => {
       const date = getRecordDateKey(item);
       if (!date) return;
       const category = String(item.subject || item.category || item.s || 'other');

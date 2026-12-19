@@ -10,9 +10,9 @@ header('Content-Type: text/html; charset=utf-8');
   <style>
     :root { color-scheme: light; font-family: Georgia, 'Times New Roman', serif; color: #172121; background: #f1eee6; }
     body { margin: 0; min-height: 100vh; background: linear-gradient(135deg, #f1eee6, #dce8e1); }
-    main { width: min(680px, calc(100% - 32px)); margin: 0 auto; padding: 52px 0; }
+    main { width: min(680px, calc(100% - 32px)); margin: 0 auto; }
     .topp { color: #28745f; font: 700 12px/1.2 Arial, sans-serif; letter-spacing: 2px; text-transform: uppercase; }
-    h1 { font-size: clamp(38px, 8vw, 68px); line-height: .95; margin: 12px 0 18px; max-width: 560px; }
+    h1 { font-size: clamp(38px, 8vw, 68px); line-height: .95; margin: 12px 0 18px; max-width: 620px; }
     .panel { background: #fffdf7; border: 1px solid #cbd8cf; border-radius: 8px; padding: 28px; box-shadow: 10px 12px 0 #bfd3c6; }
     .description, li, .reward { font: 16px/1.5 Arial, sans-serif; }
     .streak { margin: 18px 0; color: #28745f; font: 700 18px/1.4 Arial, sans-serif; }
@@ -51,7 +51,7 @@ header('Content-Type: text/html; charset=utf-8');
 </head>
 <body>
   <main>
-    <div class="topp">Current streak: <div id="streak" class="streak" aria-live="polite"></div></div>
+    <div class="topp"><div id="streak" class="streak" aria-live="polite"></div></div>
     <div class="switch" aria-label="Activity period">
       <button id="dailyTab" type="button" class="active">Daily</button>
       <button id="weeklyTab" type="button">Weekly</button>
@@ -133,7 +133,7 @@ header('Content-Type: text/html; charset=utf-8');
         itemName.textContent = item.name || item.code || 'Item';
         const quantity = document.createElement('span');
         quantity.className = 'bag-quantity';
-        quantity.textContent = ` × ${item.quantity}`;
+        quantity.textContent = ` ${item.quantity}`;
         name.append(itemName, quantity);
         const meta = document.createElement('div');
         meta.className = 'bag-meta';
@@ -161,10 +161,10 @@ header('Content-Type: text/html; charset=utf-8');
       task = data.task;
       title.textContent = task.title;
       description.textContent = task.description;
-      streak.textContent = period === 'daily' ? `${Math.max(0, Number(task.streak_days) || 0)} day(s)` : '';
+      streak.textContent = period === 'daily' ? `My streak: ${Math.max(0, Number(task.streak_days) || 0)} day(s)` : '';
       const notes = Math.max(0, Number(task.note_count) || 0);
       noteCount.hidden = period !== 'daily' || notes === 0;
-      noteCount.textContent = noteCount.hidden ? '' : `Notes: ${notes}`;
+      //noteCount.textContent = noteCount.hidden ? '' : `Notes: ${notes}`;
       conditions.replaceChildren(...task.conditions.map(item => {
         const node = document.createElement('li');
         node.textContent = `${item.text} (${item.progress_text || `${item.current}/${item.target}`})`;
@@ -194,12 +194,17 @@ header('Content-Type: text/html; charset=utf-8');
         }
         const details = document.createElement('div');
         const name = document.createElement('div');
-        name.className = 'reward-name';
-        name.textContent = `${item.quantity} x ${item.name}`;
-        const quality = document.createElement('div');
-        quality.className = 'reward-quality';
-        quality.textContent = `× ${item.quality || 1}`;
-        details.append(name, quality);
+        name.className = 'bag-name';
+        const itemName = document.createElement('span');
+        itemName.textContent = item.name || item.code || 'Reward';
+        const quantity = document.createElement('span');
+        quantity.className = 'bag-quantity';
+        quantity.textContent = ` ${item.quantity}`;
+        name.append(itemName, quantity);
+        const meta = document.createElement('div');
+        meta.className = 'bag-meta';
+        meta.textContent = item.description || '';
+        details.append(name, meta);
         card.appendChild(details);
         rewardList.appendChild(card);
       });

@@ -1,12 +1,11 @@
 <?php
 // // // // // // Note // // // // // //
-// Temporary hard-coded activity candidates for testing. Generalize this later.
-// Subjects: 12=Math, 13=English, 10=Computer. Tags: RV, R1/R2, RT.
 // 这里考虑到用户比较少所以道具等静态信息存在sql, 本不应该存那里的!
 // 为了方便  我们还在获取任务表实时获取进度 导致大量sql查询 开销大! 实际上应该是在学习记录更新时同步更新任务状态!
 // 前端传入一个任务id?--骗人的!反正后端也不用  (bug 传入123abc也会解读为123)
 // // // // // // Note // // // // // //
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/activity_shared.php';
 header('Content-Type: application/json; charset=utf-8');
 
 
@@ -37,10 +36,6 @@ $taskStartDate = activityPeriodStart($today, $period);
 $taskStart = $taskStartDate->setTimezone($utc)->format('Y-m-d H:i:s');
 $expiresAt = ($period === 'weekly' ? $taskStartDate->modify('+7 days') : $taskStartDate->modify('+1 day'))
     ->setTimezone($utc)->format('Y-m-d H:i:s');
-
-function dailyActivityJson($value) {
-    return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-}
 
 function randomPick($items, $fallback = null) {
     if (empty($items)) return $fallback;
@@ -96,18 +91,13 @@ function subjectDisplayMap(PDO $pdo, $userId) {
     return $map;
 }
 
-function qualityColor($quality) {
-    $colors = [1 => '#8b949e', 2 => '#3fb950', 3 => '#388bfd', 4 => '#a371f7', 5 => '#f0883e'];
-    return $colors[max(1, min(5, (int)$quality))] ?? $colors[1];
-}
-
 function rewardDefinitions(PDO $pdo, $rewards) {
     $codes = array_values(array_unique(array_filter(array_map(function ($reward) {
         return (string)($reward['code'] ?? '');
     }, $rewards))));
     if (!$codes) return [];
     $placeholders = implode(',', array_fill(0, count($codes), '?'));
-    $stmt = $pdo->prepare("SELECT code, name, icon, quality FROM Act_prop_def WHERE status = 1 AND code IN ($placeholders)");
+    $stmt = $pdo->prepare("SELECT code, name, description, icon, quality FROM Act_prop_def WHERE status = 1 AND code IN ($placeholders)");
     $stmt->execute($codes);
     $definitions = [];
     foreach ($stmt->fetchAll() as $definition) {
@@ -209,8 +199,8 @@ function normalizeActivityTask(PDO $pdo, $task) {
     unset($condition);
     if ($changed) {
         $update = $pdo->prepare('UPDATE Act_task SET config = ? WHERE id = ?');
-        $update->execute([dailyActivityJson($config), $task['id']]);
-        $task['config'] = dailyActivityJson($config);
+        $update->execute([activityJson($config), $task['id']]);
+        $task['config'] = activityJson($config);
     }
     return $task;
 }
@@ -270,7 +260,7 @@ function getUserBag(PDO $pdo, $userId) {
         $item['quality'] = max(1, min(5, (int)$item['quality']));
         $item['quantity'] = max(0, (int)$item['quantity']);
         $item['type_id'] = (int)$item['type_id'];
-        $item['color'] = qualityColor($item['quality']);
+        $item['color'] = activityQualityColor($item['quality']);
         return $item;
     }, $stmt->fetchAll());
 }
@@ -305,7 +295,7 @@ function getOrCreateDailyTask(PDO $pdo, $userId, $period, $taskStart, $expiresAt
             $taskStart,
             $expiresAt,
             $period . '_bundle',
-            dailyActivityJson($config)
+            activityJson($config)
         ]);
 
         $select->execute([$userId, $period, $taskStart]);
@@ -491,9 +481,10 @@ function formatTask(PDO $pdo, $task, $today, $userId) {
             $rewards[] = [
                 'code' => (string)($reward['code'] ?? ''),
                 'name' => (string)($definition['name'] ?? $reward['name'] ?? $reward['code'] ?? 'Reward'),
+                'description' => (string)($definition['description'] ?? ''),
                 'icon' => (string)($definition['icon'] ?? ''),
                 'quality' => max(1, min(5, (int)($definition['quality'] ?? 1))),
-                'color' => qualityColor($definition['quality'] ?? 1),
+                'color' => activityQualityColor($definition['quality'] ?? 1),
                 'quantity' => max(1, (int)($reward['quantity'] ?? 1)),
                 'text' => max(1, (int)($reward['quantity'] ?? 1)) . ' x ' . trim((string)($definition['name'] ?? $reward['name'] ?? $reward['code'] ?? 'Reward'))
             ];

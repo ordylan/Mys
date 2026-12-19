@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>DailyPlans - MyKPs</title><link rel="shortcut icon" href="MyKPs.ico" type="image/vnd.microsoft.icon">
 <link rel="icon" href="MyKPs.ico" type="image/vnd.microsoft.icon">
+<link rel="manifest" href="/MyKPs/manifest.json">
   <style>body {
     font-family: Arial, sans-serif;
     background: #fff8f0; 
@@ -144,7 +145,7 @@ table.tasks-table th {
       <div style="margin-left:auto">
   <!--<button id="refreshBtn">Refresh</button>-->
   
-   <a href="/MyKPs/task-reminder.php" style="margin-left:8px">[任务提醒]</a>
+   <a href="javascript:void(0)" style="margin-left:8px" id="NNTT">[任务Do]</a>
   <a href="/MyKPs/?kps=1" style="margin-left:8px">[GoToKPs]</a>
     <a href="WR-test/" style="margin-left:8px" target="_blank">[test]</a>
   
@@ -235,7 +236,8 @@ table.tasks-table th {
 <!--<input type="checkbox" id="aaaaaa"> 自动跳转桌面版-->
 
   <script src="daily-plans.js"></script>
-    <script src="landscape.js"></script><script>
+    <script src="landscape.js"></script>
+    <script>
                        if ('serviceWorker' in navigator) {
                     window.addEventListener('load', () => {
                         navigator.serviceWorker.register('/MyKPs/kps-sw.js', { scope: '/MyKPs/' })
@@ -246,9 +248,10 @@ table.tasks-table th {
                                 console.log('SW registration failed: ', registrationError);
                             });
                     });
-                }</script>
-              <script>
-/*
+                }
+                </script>
+             <script>
+/*document.getElementById('aaaaaa').display = 'none';
 
 
        window.onload = function() {

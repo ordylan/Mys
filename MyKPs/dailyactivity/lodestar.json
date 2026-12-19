@@ -1,0 +1,45 @@
+{
+  "id": "lodestar_2026_10",
+  "title": "Lodestar: Maple Twilight Gala",
+  "description": "heheheaaa",
+  "landscape_image": "/MyKPs/dailyactivity/assets/poster/LS_2026_10_landscape.jpg",
+  "portrait_image": "/MyKPs/dailyactivity/assets/poster/LS_2026_10_portrait.jpg",
+  "currency_code": "maple_seal_2610",
+  "daily": [
+    {
+      "id": "check_in",
+      "title": "Daily Check-in",
+      "type": "check_in",
+      "description": "Come and Get!!",
+      "rewards": [{"code": "maple_seal_2610", "quantity": 1}]
+    },
+    {
+      "id": "study_route",
+      "title": "Study the Route",
+      "type": "cumulative",
+      "description": "Study ?? for 30 minutes today.",
+      "subject": "...",
+      "duration_min": 30,
+      "rewards": [{"code": "parameter", "quantity": 2}]
+    }
+  ],
+  "monthly": [
+    {
+      "id": "month_of_learning",
+      "title": "Month of Learning",
+      "type": "cumulative",
+      "description": "Study ?? for 600 minutes this month.",
+      "subject": "...",
+      "duration_min": 600,
+      "rewards": [{"code": "maple_seal_2610", "quantity": 12}, {"code": "parameter", "quantity": 20}]
+    },
+    {
+      "id": "steady_route",
+      "title": "The Steady Route",
+      "type": "fulfillment_total",
+      "description": "Reach 70% completion on your monthly plans.",
+      "relative_rate": 70,
+      "rewards": [{"code": "maple_seal_2610", "quantity": 8}]
+    }
+  ]
+}

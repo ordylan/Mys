@@ -45,6 +45,97 @@ function getSubjectDisplayMap($pdo, $user_id) {
     return $map;
 }
 
+function getLogSummary($pdo, $user_id, $startBoundary, $endExclusive) {
+    $start = $startBoundary->format('Y-m-d H:i:s');
+    $end = $endExclusive->format('Y-m-d H:i:s');
+    $durationSql = 'GREATEST(1, ROUND(TIMESTAMPDIFF(MICROSECOND, t.start_time, t.end_time) / 60000000))';
+
+    $summarySql = "SELECT DATE(DATE_ADD(t.start_time, INTERVAL 3 HOUR)) AS business_date,
+                          COALESCE(NULLIF(k.subject, ''), 'other') AS subject,
+                          COALESCE(k.name, 'Unknown') AS kps_name,
+                          SUM($durationSql) AS duration_minutes
+                   FROM ToTaLLog t
+                   JOIN KPs k ON t.kpsid = k.uniqueId AND t.userid = k.userid
+                   WHERE t.userid = ? AND t.end_time IS NOT NULL
+                     AND t.start_time >= ? AND t.start_time < ?
+                   GROUP BY business_date, subject, t.kpsid, k.name";
+    $summaryStmt = $pdo->prepare($summarySql);
+    $summaryStmt->execute([$user_id, $start, $end]);
+
+    $byDate = [];
+    $enjoyByDate = [];
+    $byCategory = [];
+    $byKp = [];
+    $kpSubjectMap = [];
+    foreach ($summaryStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $date = $row['business_date'];
+        $subject = (string)$row['subject'];
+        $name = (string)$row['kps_name'];
+        $minutes = (int)$row['duration_minutes'];
+        $isEnjoy = strtolower($subject) === 'enjoy';
+        if ($isEnjoy) {
+            $enjoyByDate[$date] = ($enjoyByDate[$date] ?? 0) + $minutes;
+        } else {
+            $byDate[$date] = ($byDate[$date] ?? 0) + $minutes;
+            $byKp[$name] = ($byKp[$name] ?? 0) + $minutes;
+            if (!isset($kpSubjectMap[$name])) $kpSubjectMap[$name] = $subject;
+        }
+        $byCategory[$subject] = ($byCategory[$subject] ?? 0) + $minutes;
+    }
+
+    // Keep the 144 ten-minute chart buckets compact: only timestamps and subject are
+    // read here; the full session records are never sent to the browser.
+    $logsSql = "SELECT t.start_time, t.end_time, COALESCE(NULLIF(k.subject, ''), 'other') AS subject
+                FROM ToTaLLog t
+                JOIN KPs k ON t.kpsid = k.uniqueId AND t.userid = k.userid
+                WHERE t.userid = ? AND t.end_time IS NOT NULL
+                  AND t.start_time >= ? AND t.start_time < ?";
+    $logsStmt = $pdo->prepare($logsSql);
+    $logsStmt->execute([$user_id, $start, $end]);
+    $activeTime = ['learningMinutes' => array_fill(0, 144, 0), 'enjoyMinutes' => array_fill(0, 144, 0)];
+    $timezone = new DateTimeZone('Asia/Shanghai');
+    while (($row = $logsStmt->fetch(PDO::FETCH_ASSOC)) !== false) {
+        $startTime = (new DateTimeImmutable($row['start_time'], new DateTimeZone('UTC')))->setTimezone($timezone);
+        $endTime = (new DateTimeImmutable($row['end_time'], new DateTimeZone('UTC')))->setTimezone($timezone);
+        if ($endTime <= $startTime) $endTime = $startTime->modify('+1 minute');
+        $bucketName = strtolower((string)$row['subject']) === 'enjoy' ? 'enjoyMinutes' : 'learningMinutes';
+        $startMs = ((int)$startTime->format('U') * 1000) + (int)$startTime->format('v');
+        $endMs = ((int)$endTime->format('U') * 1000) + (int)$endTime->format('v');
+        $day = new DateTimeImmutable($startTime->format('Y-m-d'), $timezone);
+        $lastDay = new DateTimeImmutable($endTime->format('Y-m-d'), $timezone);
+        while ($day <= $lastDay) {
+            $dayStartMs = (int)$day->format('U') * 1000;
+            $dayEndMs = $dayStartMs + 86400000;
+            $segmentStart = max($startMs, $dayStartMs);
+            $segmentEnd = min($endMs, $dayEndMs);
+            if ($segmentEnd > $segmentStart) {
+                if ($segmentStart === $dayStartMs && $segmentEnd === $dayEndMs) {
+                    for ($slot = 0; $slot < 144; $slot++) $activeTime[$bucketName][$slot] += 10;
+                } else {
+                    $firstSlot = (int)floor(($segmentStart - $dayStartMs) / 600000);
+                    $lastSlot = (int)floor(($segmentEnd - 1 - $dayStartMs) / 600000);
+                    for ($slot = $firstSlot; $slot <= $lastSlot; $slot++) {
+                        $slotStart = $dayStartMs + $slot * 600000;
+                        $overlap = min($segmentEnd, $slotStart + 600000) - max($segmentStart, $slotStart);
+                        if ($overlap > 0) $activeTime[$bucketName][$slot] += $overlap / 60000;
+                    }
+                }
+            }
+            $day = $day->modify('+1 day');
+        }
+    }
+
+    return [
+        'summaryVersion' => 1,
+        'byDate' => $byDate,
+        'enjoyByDate' => $enjoyByDate,
+        'byCategory' => $byCategory,
+        'byKp' => $byKp,
+        'kpSubjectMap' => $kpSubjectMap,
+        'activeTime' => $activeTime
+    ];
+}
+
 function stopTimer($pdo, $user_id, $timerId) {
     $sql = "SELECT id, kpsid, start_time FROM ToTaLLog WHERE id = ? AND userid = ? AND end_time IS NULL";
     $stmt = $pdo->prepare($sql);
@@ -91,6 +182,10 @@ try {
         exit;
     }
     $endExclusive = $endBoundary->modify('+1 day');
+    if (($_GET['summary'] ?? '') === '1') {
+        echo json_encode(getLogSummary($pdo, $user_id, $startBoundary, $endExclusive), JSON_UNESCAPED_UNICODE);
+        break;
+    }
     $sql = "SELECT t.start_time, t.end_time, k.subject, k.name, k.uniqueId
             FROM ToTaLLog t
             JOIN KPs k ON t.kpsid = k.uniqueId AND t.userid = k.userid
