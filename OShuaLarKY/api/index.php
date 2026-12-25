@@ -102,7 +102,7 @@ function decodeQuestion(array $row): array {
             );
             $row[$field] = preg_replace_callback(
                 '/(\bsrc\s*=\s*["\'])(?!https?:\/\/|\/\/|data:|blob:)([^"\']+)(["\'])/i',
-                static fn (array $match): string => $match[1] . 'https://temp.ordylan.com/T_Files/' . ltrim($match[2], '/') . $match[3],
+                static fn (array $match): string => $match[1] . '/T_Files/' . ltrim($match[2], '/') . $match[3],
                 $row[$field]
             );
         }

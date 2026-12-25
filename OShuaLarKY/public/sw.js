@@ -1,4 +1,4 @@
-const STATIC_CACHE = 'OShuaLarKY-20261210-2';
+const STATIC_CACHE = 'OShuaLarKY-20261225-2';
 const QUESTION_CACHE = 'OShuaLarKYT-20261104-1';
 
 function isApiRequest(url) {
@@ -56,10 +56,10 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (isApiRequest(url)) return;
 
-  if (url.hostname === 'temp.ordylan.com') {
-    event.respondWith(cacheFirst(request, QUESTION_CACHE));
-    return;
-  }
+  //if (url.hostname === 'temp.ordylan.com') {
+  //  event.respondWith(cacheFirst(request, QUESTION_CACHE));
+  //  return;
+  //}
 
   if (url.origin === self.location.origin && shouldCacheStatic(request)) {
     event.respondWith(cacheFirst(request, STATIC_CACHE));

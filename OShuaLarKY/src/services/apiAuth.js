@@ -5,20 +5,24 @@ export function hasAuthToken() {
   return Boolean(localStorage.getItem(AUTH_TOKEN_KEY));
 }
 
-export async function api(action, params = {}, onUnauthorized = () => {}) {
-  const query = new URLSearchParams({ action, ...params });
-  const headers = {};
+async function authenticatedJson(url, { onUnauthorized = () => {}, errorMessage = 'Request failed', ...options } = {}) {
+  const headers = new Headers(options.headers || {});
   const token = localStorage.getItem(AUTH_TOKEN_KEY);
-  if (token) headers.Authorization = `KaoYanBiSheng ${token}`;
-  const response = await fetch(`${API_URL}?${query}`, { headers });
+  if (token) headers.set('Authorization', `KaoYanBiSheng ${token}`);
+  const response = await fetch(url, { ...options, headers });
   const payload = await response.json();
   if (response.status === 401) {
     localStorage.removeItem(AUTH_TOKEN_KEY);
     onUnauthorized();
     window.dispatchEvent(new Event('oshualarky:unauthorized'));
   }
-  if (!response.ok || payload.error) throw new Error(payload.error || 'Request failed');
+  if (!response.ok || payload.error) throw new Error(payload.error || errorMessage);
   return payload;
+}
+
+export function api(action, params = {}, onUnauthorized = () => {}) {
+  const query = new URLSearchParams({ action, ...params });
+  return authenticatedJson(`${API_URL}?${query}`, { onUnauthorized });
 }
 
 export async function lookupWord(word, onUnauthorized = () => {}) {
@@ -26,18 +30,7 @@ export async function lookupWord(word, onUnauthorized = () => {}) {
   endpoint.pathname = endpoint.pathname.replace(/index\.php$/i, 'word.php');
   endpoint.search = '';
   endpoint.searchParams.set('q', word);
-  const headers = {};
-  const token = localStorage.getItem(AUTH_TOKEN_KEY);
-  if (token) headers.Authorization = `KaoYanBiSheng ${token}`;
-  const response = await fetch(endpoint, { headers });
-  const payload = await response.json();
-  if (response.status === 401) {
-    localStorage.removeItem(AUTH_TOKEN_KEY);
-    onUnauthorized();
-    window.dispatchEvent(new Event('oshualarky:unauthorized'));
-  }
-  if (!response.ok || payload.error) throw new Error(payload.error || 'Word lookup failed');
-  return payload;
+  return authenticatedJson(endpoint, { onUnauthorized, errorMessage: 'Word lookup failed' });
 }
 
 export async function login(username, password) {

@@ -1,9 +1,11 @@
 import { computed, reactive } from 'vue';
 import { disable as disableDarkReader, enable as enableDarkReader } from 'darkreader';
 import { api, hasAuthToken, login } from './apiAuth.js';
-import { cacheExams, cachePaper, cacheQuestion, loadLocalRecords, readCachedExams, readCachedPaper, readCachedQuestion, readCategories, readPrintBasket, saveCategories, saveLocalRecords, savePrintBasket } from './localRecords.js';
+import { cacheExams, cachePaper, cacheQuestion, cacheRandomQuestions, loadLocalRecords, loadWordFavorites, readCachedExams, readCachedPaper, readCachedQuestion, readCachedRandomQuestions, readCategories, readPrintBasket, saveCategories, saveLocalRecords, savePrintBasket } from './localRecords.js';
 import { generatePrintDocument as createPrintDocument } from './printDocument.js';
-import { resolveMediaUrl } from './mediaUrl.js';
+import { resolveMediaUrl, retryMediaResourceOnline } from './mediaUrl.js';
+import { HIGHLIGHT_COLORS } from './questionHighlights.js';
+import { restoreFavoriteWordCaches } from './wordLookup.js';
 
 export const SUBJECTS = [{ key: '408', name: '408' }, { key: 'math1', name: 'Math I' }, { key: '13', name: 'English I' }, { key: 'liuji', name: 'CET 6' }];
 const defaultCategories = ['Important', 'Mistake', 'Mastered'];
@@ -12,8 +14,9 @@ export function createAppController() {
   const state = reactive({
     view: 'home', subject: '408', exams: [], paper: null, index: 0, openQuestionId: null, answers: {}, submitted: {}, records: {}, error: '',
     groupSplit: 42, answerSheetOpen: false, favoriteFilter: '', favoriteCategory: '', favoritesTab: 'favorites', favoritesScrollY: 0, restoreFavoritesPosition: false, questionReturnToFavorites: false,
+    practiceReturnToQuestionId: null, practiceFreshStart: false, practiceAttemptId: '', practiceHiddenHighlightIds: {}, practiceFreshNoteEdited: {},
     homeScrollY: 0, homeScrollTop: 0, restoreHomePosition: false, practiceReturnToHome: false, categories: [...defaultCategories], studyToolsOpen: false, randomCount: 10,
-    printMode: false, printMenuOpen: false, printBasket: readPrintBasket(), printAnswerMode: 'bottom', paperSearch: '',
+    printMode: false, cacheMode: false, cacheSelection: [], cacheProgress: null, printMenuOpen: false, printBasket: readPrintBasket(), printAnswerMode: 'bottom', paperSearch: '',
     loginError: '', loginBusy: false, loading: false, studyToolsDismissed: false, confirmDialog: null,
     darkMode: localStorage.getItem('OShuaLarKY_Dark') === 'true', syncBusy: false, syncMessage: '', settingsOpen: false,
     zoomLevel: Math.max(75, Math.min(150, Number(localStorage.getItem('OShuaLarKY_Zoom')) || 100))
@@ -122,9 +125,46 @@ export function createAppController() {
     }
     return hasBody;
   }
-  function hasAnswerHistory(question) {
-    const record = state.records[question.id];
-    return Boolean(record?.answers?.length || record?.answer !== undefined || record?.excluded?.length);
+  function hasPracticeWork(record) {
+    return Boolean(record?.answers?.length || record?.answer !== undefined || record?.submitted || record?.excluded?.length || record?.highlights?.length || String(record?.note || '').length);
+  }
+  async function clearRestartDrafts(questions) {
+    const ids = [];
+    for (const question of [...new Map(questions.map(item => [String(item.id), item])).values()]) {
+      const id = String(question.id);
+      const record = state.records[id];
+      if (!record || (!String(record.note || '').length && !record.excluded?.length)) continue;
+      const changes = { note: '', excluded: [], updatedAt: new Date().toISOString() };
+      Object.assign(record, changes);
+      markRecordChange(id, changes);
+      ids.push(id);
+    }
+    if (ids.length) await saveLocal(ids);
+  }
+  async function confirmFreshPractice(questions) {
+    const affected = [...new Map(questions.map(question => [String(question.id), question])).values()]
+      .filter(question => hasPracticeWork(state.records[String(question.id)]));
+    if (!affected.length) return true;
+    const choice = await confirm(
+      `Saved work exists for ${affected.length} question${affected.length === 1 ? '' : 's'}. Enter continues with saved work. Restart begins fresh: answer history and highlights stay, while notes and excluded options are cleared.`,
+      { title: 'Continue or restart?', confirmText: 'Enter', cancelText: 'Restart' }
+    );
+    // Enter continues with saved work; Restart clears only note/exclusion drafts; backdrop/Escape cancels.
+    if (choice === null) return null;
+    if (choice === false) await clearRestartDrafts(affected);
+    return choice;
+  }
+  function configurePracticeStudyData(payload, keepAnswers) {
+    state.practiceFreshStart = !keepAnswers;
+    state.practiceAttemptId = keepAnswers ? '' : (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    state.practiceHiddenHighlightIds = {};
+    state.practiceFreshNoteEdited = {};
+    if (keepAnswers) return;
+    const questions = (payload.questions || []).flatMap(question => question.question_type === 'group' ? [question, ...questionParts(question)] : [question]);
+    for (const question of questions) {
+      const highlights = state.records[String(question.id)]?.highlights || [];
+      if (highlights.length) state.practiceHiddenHighlightIds[String(question.id)] = highlights.map(item => item.id);
+    }
   }
   function showNextConfirm() {
     if (state.confirmDialog || !confirmQueue.length) return;
@@ -170,7 +210,7 @@ export function createAppController() {
     questionLoadPromise = (async () => {
       const ids = new Set();
       Object.entries(state.records).forEach(([id, record]) => {
-        const hasHistory = Boolean(record.answers?.length || record.answer !== undefined);
+        const hasHistory = Boolean(record.answers?.length || record.answer !== undefined || record.highlights?.length);
         if (record.favorite && !hasQuestionContent(record.question)) ids.add(String(id));
         if (hasHistory) {
           const rootId = String(record.parentId || record.question?.parent_id || id);
@@ -208,7 +248,7 @@ export function createAppController() {
     try { await questionLoadPromise; }
     finally { questionLoadPromise = null; }
   }
-  function scheduleSave(id) { clearTimeout(saveTimer); saveTimer = setTimeout(() => saveLocal([id]).catch(() => {}), 250); }
+  function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(() => saveLocal([...pending.keys()]).catch(() => {}), 250); }
   async function loadExams() {
     state.error = ''; state.loading = true;
     try {
@@ -242,55 +282,73 @@ export function createAppController() {
     if (changed.length) await saveLocal(changed);
   }
   function writeRoute(route, replace = false) {
-    const hash = route.view === 'favorites' ? '#/favorites' : route.view === 'practice' ? `#/exercise/${route.paperId}/${route.index}${route.count ? `/${route.count}` : ''}` : route.view === 'question' ? `#/ques/${route.questionId}` : '#/';
+    const hash = route.view === 'favorites' ? '#/favorites' : route.view === 'question-practice' ? `#/exercise/question/${route.questionId}` : route.view === 'practice' ? `#/exercise/${route.paperId}/${route.index}${route.count ? `/${route.count}` : ''}` : route.view === 'question' ? `#/ques/${route.questionId}` : '#/';
     history[replace ? 'replaceState' : 'pushState']({ ...route }, '', `${location.pathname}${location.search}${hash}`);
   }
   function routeFromHash() {
     const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
     if (parts[0] === 'favorites') return { view: 'favorites' };
+    if (parts[0] === 'exercise' && parts[1] === 'question' && parts[2]) return { view: 'question-practice', questionId: Number(parts[2]) };
     if (parts[0] === 'exercise' && parts[1]) return { view: 'practice', paperId: parts[1], index: Number(parts[2]) || 0, count: Number(parts[3]) || 10 };
     if (parts[0] === 'ques' && parts[1]) return { view: 'question', questionId: Number(parts[1]) };
     return { view: 'home' };
   }
   function navigate(view) { state.view = view; state.error = ''; writeRoute({ view }); if (view === 'favorites') loadMissingQuestionData(); }
-  async function openPaper(examId, random = false, targetIndex = 0, updateHistory = true, askToKeepAnswers = true) {
+  async function createLocalRandomPaper(subject, count) {
+    const cachedExams = await readCachedExams(subject).catch(() => null);
+    const exams = Array.isArray(cachedExams) ? cachedExams : state.exams;
+    const [cachedPapers, cachedRandomQuestions] = await Promise.all([
+      Promise.all((Array.isArray(exams) ? exams : []).filter(exam => exam?.id != null).map(exam => readCachedPaper(exam.id).catch(() => null))),
+      readCachedRandomQuestions(subject).catch(() => [])
+    ]);
+    const uniqueQuestions = [...new Map([...cachedPapers.flatMap(paper => paper?.questions || []), ...cachedRandomQuestions].map(question => [String(question.id), question])).values()];
+    if (!uniqueQuestions.length) return null;
+    for (let index = uniqueQuestions.length - 1; index > 0; index--) {
+      const target = Math.floor(Math.random() * (index + 1));
+      [uniqueQuestions[index], uniqueQuestions[target]] = [uniqueQuestions[target], uniqueQuestions[index]];
+    }
+    const questions = uniqueQuestions.slice(0, Math.max(1, count));
+    return {
+      exam: { id: `random:local:${subject}:${Date.now()}`, title: 'Random practice (local)' },
+      generated: true,
+      local: true,
+      questions
+    };
+  }
+  async function openPaper(examId, random = false, targetIndex = 0, updateHistory = true, restoreSavedWork = false) {
     try {
       const openedFromHome = updateHistory && state.view === 'home';
       const homeScrollY = window.scrollY;
-      const homeScrollTop = document.querySelector('.print-layout-active > .shell')?.scrollTop || 0;
+      const homeScrollTop = document.querySelector('#root > .home-shell')?.scrollTop || 0;
       state.error = ''; const count = Number(state.randomCount || 10);
       const cached = random ? null : await readCachedPaper(examId);
-      const payload = cached || (random
-        ? await request('random', { subject: state.subject, count })
-        : await request('paper', { exam_id: examId }));
-      const practiceQuestions = (payload.questions || []).flatMap(question => [question, ...questionParts(question)]);
-      const answeredQuestionCount = random ? 0 : [...new Set((payload.questions || []).flatMap(questionParts))].filter(hasAnswerHistory).length;
-      let keepAnswers = false;
-      if (!random && answeredQuestionCount > 0) {
-        keepAnswers = !askToKeepAnswers || await confirm(
-          `You have already answered or excluded ${answeredQuestionCount} question${answeredQuestionCount === 1 ? '' : 's'}. Would you like to keep your answers?`,
-          { title: 'Continue practice?', confirmText: 'Keep answers', cancelText: 'Start fresh' }
-        );
-        if (keepAnswers === null) return;
-      }
-      if (!keepAnswers && answeredQuestionCount > 0) {
-        const clearedIds = [];
-        for (const question of practiceQuestions) {
-          const record = state.records[String(question.id)];
-          if (!record?.excluded?.length) continue;
-          const changes = { excluded: [], updatedAt: new Date().toISOString() };
-          Object.assign(record, changes);
-          markRecordChange(question.id, changes);
-          clearedIds.push(String(question.id));
+      let payload = cached;
+      if (!payload && random) {
+        try { payload = await request('random', { subject: state.subject, count }); }
+        catch (error) {
+          payload = await createLocalRandomPaper(state.subject, count);
+          if (!payload) throw error;
         }
-        if (clearedIds.length) await saveLocal(clearedIds);
+      } else if (!payload) {
+        payload = await request('paper', { exam_id: examId });
       }
-      if (!cached) await cachePaper(payload, random ? `random:${Date.now()}` : examId);
+      const answerableQuestions = (payload.questions || []).flatMap(question => question.question_type === 'group' ? [question, ...questionParts(question)] : [question]);
+      let keepAnswers = !random && Boolean(restoreSavedWork);
+      if (!cached && !random) await cachePaper(payload, examId);
+      if (random) {
+        await cacheRandomQuestions(state.subject, payload.questions || []).catch(() => {});
+        await clearRestartDrafts(answerableQuestions);
+      } else if (!keepAnswers) {
+        const choice = await confirmFreshPractice(answerableQuestions);
+        if (choice === null) return;
+        keepAnswers = choice;
+      }
       if (updateHistory) {
         state.practiceReturnToHome = openedFromHome;
         if (openedFromHome) { state.homeScrollY = homeScrollY; state.homeScrollTop = homeScrollTop; }
       }
-      state.paper = payload; state.view = 'practice'; state.index = Math.min(Math.max(targetIndex, 0), payload.questions.length - 1); state.answers = {}; state.submitted = {}; state.studyToolsOpen = false;
+      state.paper = payload; state.view = 'practice'; state.index = Math.min(Math.max(targetIndex, 0), payload.questions.length - 1); state.answers = {}; state.submitted = {}; state.studyToolsOpen = false; state.practiceReturnToQuestionId = null;
+      configurePracticeStudyData(payload, keepAnswers);
       if (keepAnswers) payload.questions.flatMap(questionParts).forEach(question => {
         const entry = latestAnswer(state.records[question.id]);
         if (entry && answerEntryValue(entry) !== undefined && answerEntryValue(entry) !== null) {
@@ -310,7 +368,8 @@ export function createAppController() {
   }
   function preloadQuestionImages(questions = []) {
     questions.flatMap(questionParts).forEach(question => [question.content_html, question.explanation_html].flatMap(imageUrls).forEach(url => {
-      if (imageCache.has(url)) return; const image = new Image(); imageCache.set(url, image); image.onload = image.onerror = () => {}; image.src = url;
+      if (imageCache.has(url)) return; const image = new Image(); imageCache.set(url, image); image.onload = () => {}; image.onerror = () => { retryMediaResourceOnline(image); };
+      image.addEventListener('error', () => { imageCache.delete(url); }, { once: true }); image.src = url;
     }));
   }
   function saveDraft(question, value) {
@@ -320,11 +379,12 @@ export function createAppController() {
     const record = questionRecord(question.id);
     const answers = [...(record.answers || [])];
     const last = answers[answers.length - 1];
+    const sameAttempt = !state.practiceFreshStart || last?.attemptId === state.practiceAttemptId;
     if (hasValue) {
-      const draft = { answer: Array.isArray(value) ? [...value] : value, submitted: false, updatedAt: new Date().toISOString() };
-      if (last && !last.submitted) answers[answers.length - 1] = draft;
+      const draft = { answer: Array.isArray(value) ? [...value] : value, submitted: false, updatedAt: new Date().toISOString(), ...(state.practiceFreshStart ? { attemptId: state.practiceAttemptId } : {}) };
+      if (last && !last.submitted && sameAttempt) answers[answers.length - 1] = draft;
       else answers.push(draft);
-    } else if (last && !last.submitted) {
+    } else if (last && !last.submitted && sameAttempt) {
       answers.pop();
     } else {
       return;
@@ -332,7 +392,7 @@ export function createAppController() {
     const latest = answers[answers.length - 1];
     const rootQuestion = currentQuestion();
     const changes = { answers, submitted: Boolean(latest?.submitted), correct: latest?.submitted ? latest.correct === true : null, updatedAt: new Date().toISOString(), ...(rootQuestion?.question_type === 'group' && String(rootQuestion.id) !== String(question.id) ? { parentId: String(rootQuestion.id) } : {}) };
-    Object.assign(record, changes); markRecordChange(question.id, changes); scheduleSave(question.id);
+    Object.assign(record, changes); markRecordChange(question.id, changes); scheduleSave();
   }
   async function submitQuestion() {
     const question = currentQuestion(); const changed = [];
@@ -348,10 +408,13 @@ export function createAppController() {
       const timestamp = new Date().toISOString();
       const answer = Array.isArray(value) ? [...value] : value;
       const last = answers[answers.length - 1];
-      if (last && !last.submitted && normalizeAnswer(answerEntryValue(last)) === normalizeAnswer(answer)) {
-        answers[answers.length - 1] = { ...last, submitted: true, correct, submittedAt: timestamp, updatedAt: timestamp };
+      const sameAttempt = !state.practiceFreshStart || last?.attemptId === state.practiceAttemptId;
+      if (last && !last.submitted && sameAttempt && normalizeAnswer(answerEntryValue(last)) === normalizeAnswer(answer)) {
+        answers[answers.length - 1] = { ...last, submitted: true, correct, submittedAt: timestamp, updatedAt: timestamp, ...(state.practiceFreshStart ? { attemptId: state.practiceAttemptId } : {}) };
       } else if (!last || normalizeAnswer(answerEntryValue(last)) !== normalizeAnswer(answer)) {
-        answers.push({ answer, submitted: true, correct, submittedAt: timestamp, updatedAt: timestamp });
+        answers.push({ answer, submitted: true, correct, submittedAt: timestamp, updatedAt: timestamp, ...(state.practiceFreshStart ? { attemptId: state.practiceAttemptId } : {}) });
+      } else if (!sameAttempt) {
+        answers.push({ answer, submitted: true, correct, submittedAt: timestamp, updatedAt: timestamp, ...(state.practiceFreshStart ? { attemptId: state.practiceAttemptId } : {}) });
       } else {
         last.submitted = true;
         last.correct = correct;
@@ -371,7 +434,99 @@ export function createAppController() {
     const changes = { excluded: [...excluded], updatedAt: new Date().toISOString() };
     Object.assign(record, changes); markRecordChange(question.id, changes); await saveLocal([question.id]);
   }
+  async function addHighlight(question, highlight) {
+    if (!question || !highlight || !HIGHLIGHT_COLORS.includes(highlight.color) || !Number.isInteger(highlight.start) || !Number.isInteger(highlight.end) || highlight.end <= highlight.start) return;
+    const record = questionRecord(question.id);
+    const highlights = [...(record.highlights || []), {
+      id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      version: 1, color: highlight.color, start: highlight.start, end: highlight.end,
+      quote: highlight.quote, prefix: highlight.prefix, suffix: highlight.suffix,
+      fingerprint: highlight.fingerprint, createdAt: new Date().toISOString()
+    }];
+    const rootQuestion = currentQuestion();
+    const changes = {
+      highlights, updatedAt: new Date().toISOString(),
+      ...(rootQuestion?.question_type === 'group' && String(rootQuestion.id) !== String(question.id) ? { parentId: String(rootQuestion.id) } : {})
+    };
+    Object.assign(record, changes);
+    markRecordChange(question.id, changes);
+    await saveLocal([question.id]);
+  }
+  async function clearHighlightRange(question, range) {
+    if (!question || !range || !Number.isInteger(range.start) || !Number.isInteger(range.end) || range.end <= range.start || typeof range.text !== 'string') return;
+    const record = questionRecord(question.id);
+    const highlights = record.highlights || [];
+    let removed = false;
+    const remaining = [];
+    for (const item of highlights) {
+      const overlaps = item.fingerprint === range.fingerprint && item.start < range.end && item.end > range.start;
+      if (!overlaps) { remaining.push(item); continue; }
+      removed = true;
+      if (item.start < range.start) {
+        remaining.push({
+          ...item, end: range.start, quote: range.text.slice(item.start, range.start),
+          suffix: range.text.slice(range.start, range.start + 24)
+        });
+      }
+      if (item.end > range.end) {
+        remaining.push({
+          ...item, id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          start: range.end, quote: range.text.slice(range.end, item.end),
+          prefix: range.text.slice(Math.max(0, range.end - 24), range.end)
+        });
+      }
+    }
+    if (!removed) return;
+    const changes = { highlights: remaining, updatedAt: new Date().toISOString() };
+    Object.assign(record, changes);
+    markRecordChange(question.id, changes);
+    await saveLocal([question.id]);
+  }
   function saveBasket() { savePrintBasket(state.printBasket); }
+  function setPrintMode(enabled) {
+    state.printMode = Boolean(enabled);
+    if (state.printMode) { state.cacheMode = false; state.cacheSelection = []; }
+  }
+  function setCacheMode(enabled) {
+    state.cacheMode = Boolean(enabled);
+    if (state.cacheMode) state.printMode = false;
+    if (!state.cacheMode) state.cacheSelection = [];
+  }
+  function toggleCacheSelection(exam, selected) {
+    const id = String(exam.id);
+    const exists = state.cacheSelection.some(item => String(item.id) === id);
+    if (selected && !exists) state.cacheSelection.push({ ...exam });
+    if (!selected && exists) state.cacheSelection = state.cacheSelection.filter(item => String(item.id) !== id);
+  }
+  async function cacheSelectedPapers() {
+    if (state.cacheProgress?.active || !state.cacheSelection.length) return;
+    const selectedPapers = [...state.cacheSelection];
+    state.cacheProgress = { active: true, total: selectedPapers.length, done: 0, cached: 0, skipped: 0, failed: 0, currentTitle: '', errors: [] };
+    for (const exam of selectedPapers) {
+      const progress = state.cacheProgress;
+      progress.currentTitle = exam.title || `Paper ${exam.id}`;
+      try {
+        const existing = await readCachedPaper(exam.id);
+        if (existing) {
+          progress.skipped++;
+        } else {
+          const payload = await request('paper', { exam_id: exam.id });
+          await cachePaper(payload, exam.id);
+          progress.cached++;
+        }
+      } catch (error) {
+        progress.failed++;
+        if (progress.errors.length < 5) progress.errors.push(`${progress.currentTitle}: ${error.message}`);
+      } finally {
+        progress.done++;
+      }
+    }
+    state.cacheProgress.active = false;
+    state.cacheProgress.currentTitle = '';
+  }
+  function closeCacheProgress() {
+    if (!state.cacheProgress?.active) state.cacheProgress = null;
+  }
   function toggleBasket(exam, selected) {
     const id = String(exam.id); const exists = state.printBasket.some(item => String(item.id) === id);
     if (selected && !exists) state.printBasket.push({ ...exam });
@@ -407,6 +562,41 @@ export function createAppController() {
     state.view = 'question';
     if (updateRoute) writeRoute({ view: 'question', questionId: resolvedId });
   }
+  async function startQuestionPractice(updateHistory = true, restoreSavedWork = false) {
+    const id = String(state.openQuestionId || '');
+    const question = state.records[id]?.question;
+    if (!id || !hasQuestionContent(question)) { state.error = 'Question data is unavailable.'; return; }
+    const record = state.records[id] || {};
+    const title = record.title || `Question ${question.question_no || id}`;
+    const payload = { exam: { id: `question:${id}`, title }, generated: false, questions: [question] };
+    const answerableQuestions = question.question_type === 'group' ? [question, ...questionParts(question)] : [question];
+    const keepAnswers = Boolean(restoreSavedWork);
+    if (!keepAnswers) await clearRestartDrafts(answerableQuestions);
+    state.paper = payload;
+    state.view = 'practice';
+    state.index = 0;
+    state.answers = {};
+    state.submitted = {};
+    state.studyToolsOpen = false;
+    state.studyToolsDismissed = false;
+    state.answerSheetOpen = false;
+    state.practiceReturnToHome = false;
+    state.practiceReturnToQuestionId = id;
+    configurePracticeStudyData(payload, keepAnswers);
+    if (keepAnswers) questionParts(question).forEach(part => {
+      const entry = latestAnswer(state.records[part.id]);
+      if (!entry || answerEntryValue(entry) === undefined || answerEntryValue(entry) === null) return;
+      const answer = answerEntryValue(entry);
+      state.answers[part.id] = Array.isArray(answer) ? [...answer] : answer;
+      if (entry.submitted) state.submitted[part.id] = { correct: entry.correct === true };
+    });
+    if (updateHistory) writeRoute({ view: 'practice', paperId: `question:${id}`, index: 0 });
+    preloadQuestionImages(payload.questions);
+  }
+  async function openHistoryQuestion(id) {
+    await openFavorite(id, false);
+    if (state.view === 'question') await startQuestionPractice(true, true);
+  }
   function backFromQuestion() {
     if (state.questionReturnToFavorites) {
       state.restoreFavoritesPosition = true;
@@ -417,6 +607,15 @@ export function createAppController() {
     navigate('favorites');
   }
   function backFromPractice() {
+    if (state.practiceReturnToQuestionId) {
+      const questionId = state.practiceReturnToQuestionId;
+      state.practiceReturnToQuestionId = null;
+      state.openQuestionId = questionId;
+      state.view = 'question';
+      state.answerSheetOpen = false;
+      writeRoute({ view: 'question', questionId }, true);
+      return;
+    }
     if (state.practiceReturnToHome) {
       state.restoreHomePosition = true;
       state.practiceReturnToHome = false;
@@ -433,8 +632,9 @@ export function createAppController() {
       if (state.questionReturnToFavorites) { state.restoreFavoritesPosition = true; state.questionReturnToFavorites = false; }
       state.view = route.view; await loadMissingQuestionData(); return;
     }
-    if (route.view === 'practice') { if (route.paperId === 'random') state.randomCount = route.count; await openPaper(route.paperId === 'random' ? null : route.paperId, route.paperId === 'random', route.index, false, false); return; }
-    if (route.view === 'question') { await openFavorite(route.questionId, false); return; }
+    if (route.view === 'practice') { if (route.paperId === 'random') state.randomCount = route.count; await openPaper(route.paperId === 'random' ? null : route.paperId, route.paperId === 'random', route.index, false, true); return; }
+    if (route.view === 'question-practice') { await openFavorite(route.questionId, false); await startQuestionPractice(false, true); return; }
+    if (route.view === 'question') { state.practiceReturnToQuestionId = null; await openFavorite(route.questionId, false); return; }
     state.view = 'home';
   }
   async function initialize() {
@@ -475,6 +675,7 @@ export function createAppController() {
     try {
       clearTimeout(saveTimer);
       if (pending.size) await saveLocal([...pending.keys()]);
+      await loadWordFavorites().catch(() => []);
       await loadSyncScript();
       const syncMessages = [];
       const originalConsoleLog = console.log;
@@ -486,6 +687,8 @@ export function createAppController() {
       try { result = await window.sync('OShuaLarKY'); }
       finally { console.log = originalConsoleLog; }
       state.records = await loadLocalRecords();
+      const wordFavorites = await loadWordFavorites().catch(() => []);
+      restoreFavoriteWordCaches(wordFavorites, () => { state.view = 'login'; }).catch(() => {});
       const summary = typeof result === 'string' ? result : result?.aa;
       state.syncMessage = [...new Set(syncMessages.filter(Boolean))].join('\n') || summary || 'Sync completed (no details returned)';
     } catch (error) {
@@ -505,6 +708,10 @@ export function createAppController() {
     document.documentElement.style.zoom = `${state.zoomLevel}%`;
   }
   function updateLayoutViewportHeight() {
+    const selection = window.getSelection();
+    const anchor = selection?.anchorNode;
+    const anchorElement = anchor?.nodeType === Node.ELEMENT_NODE ? anchor : anchor?.parentElement;
+    if (!selection?.isCollapsed && anchorElement?.closest('.word-lookup-text')) return;
     const zoomFactor = state.zoomLevel / 100;
     document.documentElement.style.setProperty('--zoomed-viewport-height', `${window.innerHeight / zoomFactor}px`);
   }
@@ -514,13 +721,13 @@ export function createAppController() {
     Object.assign(record, changes); state.studyToolsOpen = true; if (record.favorite) state.studyToolsDismissed = false; record.question = question; markRecordChange(question.id, changes); await saveLocal([question.id]);
   }
   async function setCategory(value) { const id = currentQuestion().id; const changes = { category: value }; Object.assign(questionRecord(id), changes); markRecordChange(id, changes); await saveLocal([id]); }
-  function setNote(value) { const id = currentQuestion().id; const changes = { note: value }; Object.assign(questionRecord(id), changes); markRecordChange(id, changes); scheduleSave(id); }
+  function setNote(value) { const id = currentQuestion().id; const changes = { note: value }; Object.assign(questionRecord(id), changes); markRecordChange(id, changes); scheduleSave(); }
   function flushCurrentNote() { if (currentQuestion()) return saveLocal([currentQuestion().id]); }
   async function removeFavorite(id) { const changes = { favorite: false }; Object.assign(questionRecord(id), changes); markRecordChange(id, changes); await saveLocal([id]); }
   function reorderBasket(from, to) { if (from === to || from < 0 || to < 0) return; const [item] = state.printBasket.splice(from, 1); state.printBasket.splice(to, 0, item); saveBasket(); }
 
   return { state, categories: state.categories, defaultCategories, terms, rankedExams, favorites, historyLog, answerHistory, questionRecord, questionParts, currentQuestion, answerValue, isSubmitted,
-    initialize, loadExams, navigate, openPaper, signIn, writeRoute, restoreRoute, loadMissingQuestionData, saveDraft, submitQuestion, toggleSubmittedCorrect, toggleExcluded, toggleBasket,
+    initialize, loadExams, navigate, openPaper, signIn, writeRoute, restoreRoute, loadMissingQuestionData, saveDraft, submitQuestion, toggleSubmittedCorrect, toggleExcluded, addHighlight, clearHighlightRange, toggleBasket, setPrintMode, setCacheMode, toggleCacheSelection, cacheSelectedPapers, closeCacheProgress,
     syncFavorites, setDarkMode, setZoomLevel, updateLayoutViewportHeight, confirm, resolveConfirm,
-    saveBasket, generatePrintDocument, openFavorite, backFromQuestion, backFromPractice, setIndex, toggleFavorite, setCategory, setNote, flushCurrentNote, removeFavorite, addCategory, removeCategory, reorderBasket };
-}
+    saveBasket, generatePrintDocument, openFavorite, openHistoryQuestion, startQuestionPractice, backFromQuestion, backFromPractice, setIndex, toggleFavorite, setCategory, setNote, flushCurrentNote, removeFavorite, addCategory, removeCategory, reorderBasket };
+  }

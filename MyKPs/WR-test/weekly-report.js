@@ -1042,7 +1042,7 @@ function getTrendChartConfig(isZoomed = false) {
   const USE_NNTT_SUMMARY_QUERY = true;
 
   async function fetchLearningLogs(startISO, endISO){
-    const API_BASE = 'https://on.ordylan.com/MyKPs/api/NNTT_api.php?proj=MyKPs';
+    const API_BASE = '/MyKPs/api/NNTT_api.php?proj=MyKPs';
     const summaryParam = USE_NNTT_SUMMARY_QUERY ? '&summary=1' : '';
     const url = `${API_BASE}&action=getLogs&start=${encodeURIComponent(startISO)}&end=${encodeURIComponent(endISO)}${summaryParam}`;
     const token = localStorage.getItem('ON_MyKPs_Token');
@@ -1152,14 +1152,19 @@ function getTrendChartConfig(isZoomed = false) {
       learningMinutes: Array(144).fill(0),
       enjoyMinutes: Array(144).fill(0)
     };
-    const learningMinutes = activeTimeData.learningMinutes;
-    const enjoyMinutes = activeTimeData.enjoyMinutes;
+
+    const learningMinutes = activeTimeData.learningMinutes.slice(30).concat(activeTimeData.learningMinutes.slice(0, 30));
+    const enjoyMinutes = activeTimeData.enjoyMinutes.slice(30).concat(activeTimeData.enjoyMinutes.slice(0, 30));
+
+    //const learningMinutes = activeTimeData.learningMinutes;
+    //const enjoyMinutes = activeTimeData.enjoyMinutes;
     const maxSlotMinutes = Math.max(
       1,
       ...learningMinutes.map((value, index) => value + enjoyMinutes[index])
     );
     const labels = learningMinutes.map((_, index) => {
-      const hour = Math.floor(index / 6);
+      //const hour = Math.floor(index / 6);
+      const hour = (Math.floor(index / 6) + 5) % 24;
       const minute = (index % 6) * 10;
       return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
     });

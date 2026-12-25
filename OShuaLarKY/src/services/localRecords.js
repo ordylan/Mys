@@ -6,6 +6,10 @@ const STORE = 'items';
 const PRINT_BASKET_KEY = 'OShuaLarKY_PRINT_BASKET';
 const CATEGORIES_KEY = 'OShuaLarKY_CATEGORIES';
 
+export function normalizeWord(word) {
+  return String(word || '').trim().toLocaleLowerCase();
+}
+
 export async function readCategories() {
   try { return await dbGet(FAV_DB_NAME, CATEGORIES_KEY); }
   catch { return null; }
@@ -83,12 +87,40 @@ export async function dbDelete(dbName, key) {
 }
 
 export function readWordFavorite(word) {
-  return dbGet(FAV_DB_NAME, `word:${String(word).toLowerCase()}`);
+  const normalized = normalizeWord(word);
+  return normalized ? dbGet(FAV_DB_NAME, `word:${normalized}`) : Promise.resolve(null);
+}
+
+export function readWordLookupCache(word) {
+  const normalized = normalizeWord(word);
+  return normalized ? dbGet(CACHE_DB_NAME, `word:${normalized}`) : Promise.resolve(null);
+}
+
+export function saveWordLookupCache(word, results) {
+  const normalized = normalizeWord(word);
+  if (!normalized) return Promise.resolve();
+  return dbPut(CACHE_DB_NAME, `word:${normalized}`, { results, cachedAt: new Date().toISOString() });
+}
+
+export async function loadWordFavorites() {
+  const db = await openDB(FAV_DB_NAME);
+  const rows = await new Promise((resolve, reject) => {
+    const request = db.transaction(STORE).objectStore(STORE).getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const favorites = rows.filter(row => row.key.startsWith('word:') && row.value?.word)
+    .map(row => ({ word: normalizeWord(row.value.word), addedAt: row.value.addedAt || row.updatedAt || '' }))
+    .filter(favorite => favorite.word);
+  return favorites.sort((a, b) => (Date.parse(b.addedAt) || 0) - (Date.parse(a.addedAt) || 0));
 }
 
 export function saveWordFavorite(word, record) {
-  const key = `word:${String(word).toLowerCase()}`;
-  return record ? dbPut(FAV_DB_NAME, key, record) : dbDelete(FAV_DB_NAME, key);
+  const normalized = normalizeWord(word);
+  if (!normalized) return Promise.resolve();
+  const key = `word:${normalized}`;
+  if (!record) return dbDelete(FAV_DB_NAME, key);
+  return dbPut(FAV_DB_NAME, key, { word: normalized, addedAt: record.addedAt || new Date().toISOString() });
 }
 
 export async function saveLocalRecords(ids, pending) {
@@ -98,7 +130,7 @@ export async function saveLocalRecords(ids, pending) {
     const stored = await dbGet(FAV_DB_NAME, `question:${id}`) || {};
     const { question: ignored, ...data } = { ...stored, ...changes };
     await dbPut(FAV_DB_NAME, `question:${id}`, data);
-    pending.delete(id);
+    if (pending.get(id) === changes) pending.delete(id);
   }
 }
 
@@ -109,7 +141,7 @@ export async function loadLocalRecords() {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
-  const records = rows.filter(row => row.key.startsWith('question:') && ['favorite', 'answer', 'answers', 'note', 'category', 'submitted', 'excluded', 'title'].some(key => row.value?.[key] !== undefined));
+  const records = rows.filter(row => row.key.startsWith('question:') && ['favorite', 'answer', 'answers', 'note', 'category', 'submitted', 'excluded', 'highlights', 'title'].some(key => row.value?.[key] !== undefined));
   return Object.fromEntries(await Promise.all(records.map(async row => {
     const id = row.key.slice('question:'.length);
     const question = await dbGet(CACHE_DB_NAME, `question:${id}`).catch(() => null);
@@ -120,29 +152,50 @@ export async function loadLocalRecords() {
   })));
 }
 
+async function storeCachedQuestion(question) {
+  const stored = { ...question };
+  if (Array.isArray(stored.subquestions)) {
+    const subquestions = stored.subquestions;
+    stored.subquestionIds = subquestions.map(part => String(part.id));
+    delete stored.subquestions;
+    await Promise.all(subquestions.map(part => dbPut(CACHE_DB_NAME, `question:${part.id}`, part)));
+  }
+  await dbPut(CACHE_DB_NAME, `question:${question.id}`, stored);
+}
+
 export async function cachePaper(payload, examId) {
   const questionIds = [];
   for (const question of payload.questions || []) {
-    const stored = { ...question };
-    if (Array.isArray(stored.subquestions)) {
-      stored.subquestionIds = stored.subquestions.map(part => String(part.id));
-      delete stored.subquestions;
-      await Promise.all(stored.subquestionIds.map(id => dbPut(CACHE_DB_NAME, `question:${id}`, question.subquestions.find(part => String(part.id) === id))));
-    }
     questionIds.push(String(question.id));
-    await dbPut(CACHE_DB_NAME, `question:${question.id}`, stored);
+    await storeCachedQuestion(question);
   }
   await dbPut(CACHE_DB_NAME, `paper-index:${examId}`, { exam: payload.exam, generated: Boolean(payload.generated), questionIds });
 }
 
 export async function cacheQuestion(question) {
-  const stored = { ...question };
-  if (Array.isArray(stored.subquestions)) {
-    stored.subquestionIds = stored.subquestions.map(part => String(part.id));
-    await Promise.all(stored.subquestions.map(part => dbPut(CACHE_DB_NAME, `question:${part.id}`, part)));
-    delete stored.subquestions;
+  await storeCachedQuestion(question);
+}
+
+export async function cacheRandomQuestions(subject, questions) {
+  const normalizedSubject = String(subject || '').trim();
+  if (!normalizedSubject) return;
+  const indexKey = `random-question-index:${normalizedSubject}`;
+  const index = await dbGet(CACHE_DB_NAME, indexKey).catch(() => null);
+  const questionIds = new Set((Array.isArray(index?.questionIds) ? index.questionIds : []).map(String));
+  for (const question of questions || []) {
+    if (question?.id == null) continue;
+    await storeCachedQuestion(question);
+    questionIds.add(String(question.id));
   }
-  await dbPut(CACHE_DB_NAME, `question:${question.id}`, stored);
+  await dbPut(CACHE_DB_NAME, indexKey, { questionIds: [...questionIds] });
+}
+
+export async function readCachedRandomQuestions(subject) {
+  const normalizedSubject = String(subject || '').trim();
+  if (!normalizedSubject) return [];
+  const index = await dbGet(CACHE_DB_NAME, `random-question-index:${normalizedSubject}`);
+  const questions = await Promise.all((index?.questionIds || []).map(id => readCachedQuestion(id).catch(() => null)));
+  return questions.filter(Boolean);
 }
 
 export async function readCachedPaper(examId) {
@@ -151,7 +204,11 @@ export async function readCachedPaper(examId) {
   const questions = await Promise.all(index.questionIds.map(id => dbGet(CACHE_DB_NAME, `question:${id}`)));
   if (questions.some(question => !question)) return null;
   for (const question of questions) {
-    if (question.subquestionIds) question.subquestions = await Promise.all(question.subquestionIds.map(id => dbGet(CACHE_DB_NAME, `question:${id}`)));
+    if (question.subquestionIds) {
+      const subquestions = await Promise.all(question.subquestionIds.map(id => dbGet(CACHE_DB_NAME, `question:${id}`)));
+      if (subquestions.some(part => !part)) return null;
+      question.subquestions = subquestions;
+    }
   }
   return { exam: index.exam, generated: index.generated, questions };
 }
