@@ -39,6 +39,7 @@ function lodestarProgress($condition, $progress) {
     if ($type === 'cumulative') {
         $minutes = 0;
         foreach ($progress['sessions'] as $session) {
+            if (strtolower(trim((string)$session['subject'])) === 'enjoy') continue;
             if (!empty($condition['subject']) && $session['subject'] !== $condition['subject']) continue;
             $minutes += $session['minutes'];
         }

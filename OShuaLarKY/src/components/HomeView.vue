@@ -1,15 +1,23 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { SUBJECTS } from '../services/appController.js';
 const props = defineProps({ app: { type: Object, required: true } });
 const { state } = props.app;
 const isAndroidApp = import.meta.env.VITE_ANDROID_APP === 'true';
 const mediaFolderError = ref('');
+const forceCache = ref(false);
 const homeShell = ref(null);
 const showBackToTop = ref(false);
 const selected = id => state.printBasket.some(item => String(item.id) === String(id));
 const cacheSelected = id => state.cacheSelection.some(item => String(item.id) === String(id));
 const selectionActive = computed(() => state.printMode || state.cacheMode);
+const continueCompletion = ref(null);
+watch(() => props.app.lastAnsweredPaper.value, async entry => {
+  continueCompletion.value = null;
+  if (!entry) return;
+  const completion = await props.app.examHistoryCompletion(entry);
+  if (props.app.lastAnsweredPaper.value?.id === entry.id) continueCompletion.value = completion;
+}, { immediate: true });
 const allVisibleSelected = computed(() => props.app.rankedExams.value.length > 0 && props.app.rankedExams.value.every(({ exam }) => isSelected(exam.id)));
 function isSelected(id) { return state.cacheMode ? cacheSelected(id) : selected(id); }
 function toggleSelection(exam, checked) {
@@ -148,15 +156,15 @@ onUnmounted(() => {
   <header class="topbar"><div class="brand"><b>OShuaLarKY</b></div><div class="topbar-actions">
     <div class="more-wrap"><button ref="moreButton" class="quiet" :aria-expanded="state.printMenuOpen" @click="toggleMoreMenu">More▾</button>
       <div v-if="state.printMenuOpen" ref="moreMenu" class="more-menu" :style="moreMenuStyle"><button class="more-action" :disabled="state.syncBusy" @click="app.syncFavorites">{{ state.syncBusy ? 'Syncing…' : 'Sync' }}</button><button class="more-settings" @click="openSettings">Settings</button></div>
-    </div><button class="quiet" @click="app.navigate('favorites')">Fav. <span>{{ app.favorites.value.length }}</span></button>
+    </div><button class="quiet" @click="app.navigate('favorites')">{{ state.favoritesTab === 'log' ? 'Log' : state.favoritesTab === 'words' ? 'Words' : 'Fav.' }}</button>
   </div></header>
   <main ref="homeShell" class="shell home-shell">
     <p v-if="state.syncBusy || state.syncMessage" class="sync-result" role="status" aria-live="polite">{{ state.syncBusy ? 'Syncing…' : state.syncMessage }}</p>
-    <section class="control-panel"><div class="subject-tabs"><button v-for="subject in SUBJECTS" :key="subject.key" class="subject-tab" :class="{ active: state.subject === subject.key }" @click="state.subject = subject.key; app.loadExams()">{{ subject.name }}</button></div>
+    <section class="control-panel"><div class="continue-paper"><div v-if="app.lastAnsweredPaper.value" class="paper-progress continue-progress" role="progressbar" :aria-valuenow="continueCompletion?.percent || 0" aria-valuemin="0" aria-valuemax="100" :aria-label="`Paper completion: ${continueCompletion?.percent || 0}%`"><span class="paper-progress-fill" :style="{ width: `${continueCompletion?.percent || 0}%` }"></span></div><button class="continue-paper-link" :disabled="!app.lastAnsweredPaper.value" @click="app.openExamHistoryEntry(app.lastAnsweredPaper.value)">Continue "{{ app.lastAnsweredPaper.value?.title || 'paper' }}" ?</button><button class="continue-paper-more" @click="app.navigate('exam-history')">more→</button></div><div class="subject-tabs"><button v-for="subject in SUBJECTS" :key="subject.key" class="subject-tab" :class="{ active: state.subject === subject.key }" @click="state.subject = subject.key; app.loadExams()">{{ subject.name }}</button></div>
       <div class="generate-row"><label>Random <input v-model.number="state.randomCount" type="number" min="1" max="100"></label><button class="primary" @click="app.openPaper(null, true)">Go!</button></div>
     </section>
     <div class="paper-search"><input v-model="state.paperSearch" type="search" placeholder="Search papers titles ..." aria-label="Search test papers"></div>
-    <div v-if="selectionActive" class="cache-selection-actions"><button @click="toggleAllVisible">{{ allVisibleSelected ? 'Deselect all' : 'Select all' }}</button><span v-if="state.cacheMode">{{ state.cacheSelection.length }} selected</span><button v-if="state.cacheMode" class="primary" :disabled="!state.cacheSelection.length || state.cacheProgress?.active" @click="app.cacheSelectedPapers">Cache selected papers</button></div>
+    <div v-if="selectionActive" class="cache-selection-actions"><button @click="toggleAllVisible">{{ allVisibleSelected ? 'Deselect all' : 'Select all' }}</button><span v-if="state.cacheMode">{{ state.cacheSelection.length }} selected</span><label v-if="state.cacheMode" class="cache-force"><input v-model="forceCache" type="checkbox" :disabled="state.cacheProgress?.active">Force</label><button v-if="state.cacheMode" class="primary" :disabled="!state.cacheSelection.length || state.cacheProgress?.active" @click="app.cacheSelectedPapers(forceCache)">Cache!</button></div>
     <section class="section-heading"><h2>{{ SUBJECTS.find(s => s.key === state.subject)?.name }} papers</h2><span>{{ countText }}</span></section>
     <p v-if="state.error" class="error">{{ state.error }}</p><div v-if="state.loading" class="empty">Loading papers…</div>
     <div v-else class="paper-grid" :class="{ 'paper-grid-empty': !app.rankedExams.value.length && state.exams.length }">

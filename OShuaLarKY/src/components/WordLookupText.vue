@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import FavoriteButton from './FavoriteButton.vue';
-import { saveWordFavorite } from '../services/localRecords.js';
+import { readWordFavorite, saveWordFavorite } from '../services/localRecords.js';
 import { resolveWordLookup } from '../services/wordLookup.js';
 import { retryMediaResourceOnline } from '../services/mediaUrl.js';
 import { applyQuestionHighlights, HIGHLIGHT_COLORS, textFingerprint } from '../services/questionHighlights.js';
@@ -76,15 +76,19 @@ function wordAtPoint(x, y) {
 }
 
 function startPress(event) {
-  // On touch devices, leave long-press to the browser so text selection is reliable.
-  if (event.pointerType !== 'mouse') lastSelectionPointerType = event.pointerType;
-  if (event.pointerType !== 'mouse') return;
+  const isTouch = event.pointerType !== 'mouse';
+  const isLookupPopup = event.currentTarget?.classList?.contains('word-lookup-popup');
+  if (isTouch) lastSelectionPointerType = event.pointerType;
+  // Keep native selection in the question text; popup text has no selection tools,
+  // so handle its long-press directly (Android WebViews may not emit selectionchange twice).
+  if (isTouch && !isLookupPopup) return;
   if (event.pointerType === 'mouse' && event.button !== 0) return;
   clearTimeout(pressTimer);
   pressedWord = wordAtPoint(event.clientX, event.clientY);
   pressPoint = { x: event.clientX, y: event.clientY };
   currentPressPoint = pressPoint;
   if (!pressedWord) return;
+  if (isTouch) event.preventDefault();
   const word = pressedWord;
   pressTimer = window.setTimeout(() => {
     if (pressedWord !== word || !currentPressPoint) return;
@@ -200,7 +204,7 @@ async function restoreHighlights() {
   applyQuestionHighlights(root.value, props.highlights);
 }
 
-async function showWord(word) {
+async function showWord(word, existingResult = null) {
   const normalizedWord = String(word || '').trim().toLocaleLowerCase();
   if (!normalizedWord) return;
   clearTimeout(highlightSelectionTimer);
@@ -208,9 +212,14 @@ async function showWord(word) {
   highlightSelection.value = null;
   window.getSelection()?.removeAllRanges();
   editingLookupId.value = null;
-  const lookup = reactive({ id: ++nextLookupId, word: normalizedWord, results: [], loading: true, error: '', favorite: null, savingFavorite: false });
+  const lookup = reactive({ id: ++nextLookupId, word: normalizedWord, results: [], loading: !existingResult, error: '', favorite: null, savingFavorite: false });
   lookupEntries.value.push(lookup);
   open.value = true;
+  if (existingResult) {
+    lookup.results = [{ ...existingResult, word: normalizedWord, match: 'exact' }];
+    lookup.favorite = await readWordFavorite(normalizedWord).catch(() => null);
+    return;
+  }
   try {
     const resolved = await resolveWordLookup(normalizedWord, props.onUnauthorized);
     lookup.results = resolved.results;
@@ -238,7 +247,10 @@ function closeLookup(id, event) {
   if (editingLookupId.value === id) editingLookupId.value = null;
   open.value = lookupEntries.value.length > 0;
 }
-function selectSuggestion(word) { showWord(word.toLowerCase()); }
+function selectSuggestion(suggestion) {
+  const hasDefinitions = suggestion.translations?.some(entry => String(entry.translation || '').trim());
+  showWord(suggestion.word, hasDefinitions ? suggestion : null);
+}
 function setHeadwordInput(element) { headwordInput.value = element; }
 async function editHeadword(lookup) {
   headwordDraft.value = lookup.word;
@@ -309,7 +321,7 @@ window.addEventListener('keydown', onKeydown);
   <Teleport to="body">
     <template v-for="(lookup, index) in lookupEntries" :key="lookup.id">
       <div :id="`word-lookup-backdrop-${lookup.id}`" class="word-lookup-backdrop" :style="{ zIndex: 1800 + index * 2 }" @click.self="closeLookup(lookup.id, $event)"></div>
-      <div ref="popup" class="word-lookup-popup word-lookup-active word-lookup-entry" :style="{ zIndex: 1801 + index * 2 }" role="dialog" aria-modal="true" :aria-label="`${lookup.word} dictionary entry`" @click.stop @pointerdown="startPress" @pointermove="movePress" @pointerup="finishPress" @touchend="finishPress" @contextmenu.prevent>
+      <div ref="popup" class="word-lookup-popup word-lookup-active word-lookup-entry" :style="{ zIndex: 1801 + index * 2 }" role="dialog" aria-modal="true" :aria-label="`${lookup.word} dictionary entry`" @click.stop @pointerdown="startPress" @pointermove="movePress" @pointerup="finishPress" @pointercancel="finishPress" @touchend="finishPress" @contextmenu.prevent>
         <header class="word-lookup-head">
           <div class="word-lookup-headword-wrap">
             <form v-if="editingLookupId === lookup.id" class="word-lookup-headword-form" @submit.prevent="submitHeadword">
@@ -335,7 +347,7 @@ window.addEventListener('keydown', onKeydown);
           <p v-else class="word-lookup-state">暂无直接释义</p>
           <section v-if="suggestionsFor(lookup).length" class="word-lookup-suggestions">
             <h3>可能想查</h3>
-            <button v-for="(suggestion, index) in suggestionsFor(lookup)" :key="`${suggestion.word}-${index}`" @click="selectSuggestion(suggestion.word)">{{ suggestion.word }}</button>
+            <button v-for="(suggestion, index) in suggestionsFor(lookup)" :key="`${suggestion.word}-${index}`" @click="selectSuggestion(suggestion)">{{ suggestion.word }}</button>
           </section>
         </template>
       </div>

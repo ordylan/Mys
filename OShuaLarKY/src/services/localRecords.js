@@ -5,6 +5,7 @@ const CACHE_DB_NAME = 'OShuaLarKY_T';
 const STORE = 'items';
 const PRINT_BASKET_KEY = 'OShuaLarKY_PRINT_BASKET';
 const CATEGORIES_KEY = 'OShuaLarKY_CATEGORIES';
+const EXAM_HISTORY_PREFIX = 'exam-history:';
 
 export function normalizeWord(word) {
   return String(word || '').trim().toLocaleLowerCase();
@@ -86,6 +87,22 @@ export async function dbDelete(dbName, key) {
   });
 }
 
+export async function readExamHistory() {
+  const db = await openDB(FAV_DB_NAME);
+  const rows = await new Promise((resolve, reject) => {
+    const request = db.transaction(STORE).objectStore(STORE).getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  return rows.filter(row => row.key.startsWith(EXAM_HISTORY_PREFIX) && row.value?.id)
+    .map(row => row.value)
+    .sort((a, b) => (Date.parse(b.lastAnsweredAt) || 0) - (Date.parse(a.lastAnsweredAt) || 0));
+}
+
+export function saveExamHistoryEntry(entry) {
+  return dbPut(FAV_DB_NAME, `${EXAM_HISTORY_PREFIX}${entry.id}`, entry);
+}
+
 export function readWordFavorite(word) {
   const normalized = normalizeWord(word);
   return normalized ? dbGet(FAV_DB_NAME, `word:${normalized}`) : Promise.resolve(null);
@@ -96,10 +113,10 @@ export function readWordLookupCache(word) {
   return normalized ? dbGet(CACHE_DB_NAME, `word:${normalized}`) : Promise.resolve(null);
 }
 
-export function saveWordLookupCache(word, results) {
+export function saveWordLookupCache(word, results, { suggestionsOnly = false } = {}) {
   const normalized = normalizeWord(word);
   if (!normalized) return Promise.resolve();
-  return dbPut(CACHE_DB_NAME, `word:${normalized}`, { results, cachedAt: new Date().toISOString() });
+  return dbPut(CACHE_DB_NAME, `word:${normalized}`, { results, suggestionsOnly, cachedAt: new Date().toISOString() });
 }
 
 export async function loadWordFavorites() {

@@ -46,6 +46,10 @@ function randomMaybe($items) {
     return random_int(0, 1) === 1 ? randomPick($items) : null;
 }
 
+function isEnjoySubject($subject) {
+    return strtolower(trim((string)$subject)) === 'enjoy';
+}
+
 function activityCandidates(PDO $pdo, $userId) {
     $config = $pdo->prepare('SELECT subjects FROM AppConfig WHERE userid = ? AND id = ? LIMIT 1');
     $config->execute([$userId, 'main']);
@@ -376,8 +380,19 @@ function formatTask(PDO $pdo, $task, $today, $userId) {
         if ($text === '') {
             continue;
         }
-        $matching = array_filter($progress['sessions'], function ($session) use ($condition) {
-            if (!empty($condition['subject']) && (string)$session['subject'] !== (string)$condition['subject']) return false;
+        $isStudyTask = in_array($type, ['cumulative', 'persistent'], true);
+        $matching = array_filter($progress['sessions'], function ($session) use ($condition, $isStudyTask, $type) {
+            $sessionSubject = trim((string)$session['subject']);
+            // Enjoyment sessions count only for entertainment activities, never as study time.
+            if ($isStudyTask && isEnjoySubject($sessionSubject)) return false;
+            if ($type === 'entertainment' && !isEnjoySubject($sessionSubject)) return false;
+            if (!empty($condition['subject'])) {
+                $conditionSubject = trim((string)$condition['subject']);
+                $matchesSubject = isEnjoySubject($conditionSubject)
+                    ? isEnjoySubject($sessionSubject)
+                    : $sessionSubject === $conditionSubject;
+                if (!$matchesSubject) return false;
+            }
             if (isset($condition['time_start'], $condition['time_end'])) {
                 $start = (new DateTimeImmutable('@' . $session['start']))
                     ->setTimezone(new DateTimeZone('Asia/Shanghai'))->format('H:i');
@@ -401,7 +416,7 @@ function formatTask(PDO $pdo, $task, $today, $userId) {
                 }
                 $studyMinutesBeforeEnjoy = 0;
                 foreach ($progress['sessions'] as $studySession) {
-                    if ($studySession['subject'] !== 'enjoy' && $studySession['end'] <= $enjoySession['start']) {
+                    if (!isEnjoySubject($studySession['subject']) && $studySession['end'] <= $enjoySession['start']) {
                         $studyMinutesBeforeEnjoy += $studySession['minutes'];
                     }
                 }
@@ -429,8 +444,8 @@ function formatTask(PDO $pdo, $task, $today, $userId) {
             }
             $target = (int)$condition['days'];
         } elseif ($type === 'love_learning1') {
-            $studyMinutes = array_sum(array_map(function ($session) { return $session['subject'] === 'enjoy' ? 0 : $session['minutes']; }, $progress['sessions']));
-            $entertainmentMinutes = array_sum(array_map(function ($session) { return $session['subject'] === 'enjoy' ? $session['minutes'] : 0; }, $progress['sessions']));
+            $studyMinutes = array_sum(array_map(function ($session) { return isEnjoySubject($session['subject']) ? 0 : $session['minutes']; }, $progress['sessions']));
+            $entertainmentMinutes = array_sum(array_map(function ($session) { return isEnjoySubject($session['subject']) ? $session['minutes'] : 0; }, $progress['sessions']));
             $ratio = $studyMinutes > 0 ? (int)floor($entertainmentMinutes * 100 / $studyMinutes) : 0;
             $current = $studyMinutes >= (int)$condition['study_min'] && $ratio <= (int)$condition['entertainment_ratio'] ? 1 : 0;
             $target = 1;
@@ -439,7 +454,7 @@ function formatTask(PDO $pdo, $task, $today, $userId) {
             if (array_key_exists('daily_study_min', $condition)) {
                 $dailyStudyMinutes = [];
                 foreach ($progress['sessions'] as $session) {
-                    if ($session['subject'] === 'enjoy') continue;
+                    if (isEnjoySubject($session['subject'])) continue;
                     $localStart = (new DateTimeImmutable('@' . $session['start']))
                         ->setTimezone(new DateTimeZone('Asia/Shanghai'));
                     $studyDay = $localStart->format('H:i') < '05:00'

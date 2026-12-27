@@ -8,7 +8,8 @@ export async function resolveWordLookup(word, onUnauthorized = () => {}) {
   if (!normalized) return { results: [], favorite: null };
 
   const cached = await readWordLookupCache(normalized).catch(() => null);
-  if (Array.isArray(cached?.results)) {
+  const cachedHasDefinitions = results => results?.some(result => result.translations?.some(entry => String(entry.translation || '').trim()));
+  if (Array.isArray(cached?.results) && cached.results.length && (cached.suggestionsOnly || cachedHasDefinitions(cached.results))) {
     const favorite = await readWordFavorite(normalized).catch(() => null);
     return { results: cached.results, favorite };
   }
@@ -18,7 +19,22 @@ export async function resolveWordLookup(word, onUnauthorized = () => {}) {
     lookup = (async () => {
       const payload = await lookupWord(normalized, onUnauthorized);
       const results = Array.isArray(payload.results) ? payload.results : [];
-      await saveWordLookupCache(normalized, results).catch(() => {});
+      const hasDefinitions = cachedHasDefinitions(results);
+      if (hasDefinitions) {
+        const isSingleExactHit = results.length === 1 && results[0].match === 'exact';
+        const storedResults = isSingleExactHit
+          ? results
+          : results.map(({ word: candidateWord, match }) => ({ word: candidateWord, match, translations: [] }));
+        // Cache each returned headword independently as an exact lookup when its
+        // definition is present. The searched fuzzy term itself keeps names only.
+        await Promise.all(results.map(result => {
+          const candidate = normalizeWord(result?.word);
+          if (!candidate || !result.translations?.some(entry => String(entry.translation || '').trim())) return Promise.resolve();
+          return saveWordLookupCache(candidate, [{ ...result, word: candidate, match: 'exact' }]).catch(() => {});
+        }));
+        // Replace, never merge, the searched term's current result list.
+        await saveWordLookupCache(normalized, storedResults, { suggestionsOnly: !isSingleExactHit }).catch(() => {});
+      }
       return results;
     })();
     inFlightLookups.set(normalized, lookup);

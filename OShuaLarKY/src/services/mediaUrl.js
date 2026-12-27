@@ -1,5 +1,5 @@
 const ANDROID_MEDIA_PREFIX = '/media/T_Files/';
-const REMOTE_MEDIA_PREFIX = 'https://temp.ordylan.com/T_Files/';//change this to your own media server
+const REMOTE_MEDIA_PREFIX = 'https://temp.ordylan.com/T_Files/';
 
 export function rewriteMediaHtml(html = '') {
   const value = String(html || '');

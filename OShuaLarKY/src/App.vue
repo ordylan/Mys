@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted } from 'vue';
 import LoginView from './components/LoginView.vue';
 import HomeView from './components/HomeView.vue';
 import FavoritesView from './components/FavoritesView.vue';
+import ExamHistoryView from './components/ExamHistoryView.vue';
 import FavoriteQuestion from './components/FavoriteQuestion.vue';
 import PracticeView from './components/PracticeView.vue';
 import PrintBasket from './components/PrintBasket.vue';
@@ -59,10 +60,15 @@ onUnmounted(() => { delete window.__oshualarkyAndroidBack; window.removeEventLis
     <LoginView v-if="state.view === 'login'" :state="state" @submit="app.signIn" />
     <HomeView v-else-if="state.view === 'home'" :app="app" />
     <FavoritesView v-else-if="state.view === 'favorites'" :app="app" />
+    <ExamHistoryView v-else-if="state.view === 'exam-history'" :app="app" />
     <PracticeView v-else-if="state.view === 'practice'" :app="app" />
     <section v-else-if="state.view === 'question'" class="single-question-view">
       <header class="topbar"><button class="back" @click="app.backFromQuestion">←</button><div class="paper-title">{{ state.records[state.openQuestionId]?.title || `Question ${state.openQuestionId}` }}</div><div class="topbar-actions"><button class="primary" @click="app.startQuestionPractice()">Start</button></div></header>
       <main class="shell single-question-shell">
+        <div v-if="state.records[state.openQuestionId]?.category || state.records[state.openQuestionId]?.note" class="single-question-meta">
+          <p v-if="state.records[state.openQuestionId]?.category" class="favorite-detail">Tag: {{ state.records[state.openQuestionId].category }}</p>
+          <p v-if="state.records[state.openQuestionId]?.note" class="favorite-detail">Note: {{ state.records[state.openQuestionId].note }}</p>
+        </div>
         <FavoriteQuestion v-if="state.records[state.openQuestionId]?.question" :question="state.records[state.openQuestionId].question" />
         <p v-else class="missing-question">Question data is unavailable.</p>
         <details v-if="app.answerHistory(state.openQuestionId).length" class="all-history"><summary>All previous answers ({{ app.answerHistory(state.openQuestionId).length }})</summary>

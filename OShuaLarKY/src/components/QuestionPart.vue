@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { rewriteMediaHtml, retryMediaResourceOnline } from '../services/mediaUrl.js';
 import WordLookupText from './WordLookupText.vue';
 const props = defineProps({ question: { type: Object, required: true }, app: { type: Object, required: true }, group: Boolean });
@@ -8,6 +8,7 @@ const options = computed(() => Array.isArray(props.question.options_json) ? prop
 const selected = computed(() => props.app.answerValue(props.question));
 const submitted = computed(() => props.app.state.submitted[props.question.id]);
 const record = computed(() => props.app.questionRecord(props.question.id));
+const zoomedQuestionImage = ref(null);
 const excluded = computed(() => record.value.excluded || []);
 const highlights = computed(() => {
   const saved = record.value.highlights || [];
@@ -49,13 +50,29 @@ function finishPress() { clearTimeout(pressTimer); }
 function optionClick(event, option) { if (longPressed) { event.preventDefault(); longPressed = false; return; } if (excluded.value.includes(option.key)) { event.preventDefault(); emit('exclude', props.question, option.key); } }
 function onLookupUnauthorized() { props.app.state.view = 'login'; }
 function onMediaError(event) { if (event.target instanceof HTMLImageElement || event.target instanceof HTMLMediaElement) retryMediaResourceOnline(event.target); }
+function openQuestionImage(event) {
+  if (!(event.target instanceof HTMLImageElement) || event.target.closest('.options, .image-zoom-backdrop')) return;
+  zoomedQuestionImage.value = {
+    src: event.target.currentSrc || event.target.src,
+    alt: event.target.alt || 'Enlarged question image'
+  };
+}
+function closeQuestionImage() {
+  zoomedQuestionImage.value = null;
+  const viewport = document.querySelector('meta[name="viewport"]');
+  if (!viewport) return;
+  const originalContent = viewport.content;
+  viewport.content = `${originalContent}, maximum-scale=1`;
+  setTimeout(() => { viewport.content = originalContent; }, 100);
+}
 </script>
 <template>
-  <section :class="{ subquestion: group }"><WordLookupText class="question-content" :html="content" :highlights="highlights" :on-unauthorized="onLookupUnauthorized" @highlight="emit('highlight', question, $event)" @clear-highlights="emit('clear-highlights', question, $event)" />
+  <section :class="{ subquestion: group }" @click="openQuestionImage"><WordLookupText class="question-content" :html="content" :highlights="highlights" :on-unauthorized="onLookupUnauthorized" @highlight="emit('highlight', question, $event)" @clear-highlights="emit('clear-highlights', question, $event)" />
     <div v-if="options.length" class="options"><label v-for="option in options" :key="option.key" class="option" :class="{ selected: checked(option.key), excluded: excluded.includes(option.key), [result(option)]: Boolean(result(option)) }" @pointerdown="startPress(option)" @pointerup="finishPress" @pointerleave="finishPress" @pointercancel="finishPress" @contextmenu.prevent @click="optionClick($event, option)">
       <input :type="question.question_type === 'multiple_choice' ? 'checkbox' : 'radio'" :name="`answer-${question.id}`" :value="option.key" :checked="checked(option.key)" :disabled="excluded.includes(option.key)" @change="onChoiceChange($event, option)"><b>{{ option.key }}</b><span>{{ option.text }}</span>
     </label></div>
     <textarea v-else-if="question.question_type !== 'group'" :value="selected" placeholder="Write your answer..." @input="emit('draft', question, $event.target.value)"></textarea>
-    <div v-if="submitted && question.question_type !== 'group'" class="answer-box" :class="submitted.correct ? 'good' : 'bad'" @error.capture="onMediaError"><button class="answer-result quiet" @click="app.toggleSubmittedCorrect(question)">{{ submitted.correct ? 'Correct' : 'Check your answer' }}</button><span v-if="!answerKeyMissingRichContent">Key: {{ question.answer_key || 'No answer available' }}</span><div v-if="question.explanation_html" v-html="rewriteMediaHtml(question.explanation_html)"></div></div>
+    <div v-if="submitted && question.question_type !== 'group'" class="answer-box" :class="submitted.correct ? 'good' : 'bad'" @error.capture="onMediaError"><button class="answer-result quiet" @click="app.toggleSubmittedCorrect(question)">{{ submitted.correct ? 'Correct' : 'Check your answer' }}</button><span v-if="!answerKeyMissingRichContent">Key: {{ question.answer_key || 'No answer available' }}</span><div v-if="question.explanation_html" class="explanation-content" v-html="rewriteMediaHtml(question.explanation_html)"></div></div>
   </section>
+  <Teleport to="body"><div v-if="zoomedQuestionImage" class="image-zoom-backdrop" role="button" tabindex="0" aria-label="Close enlarged image" @click="closeQuestionImage" @keydown.esc.prevent="closeQuestionImage" @keydown.enter.prevent="closeQuestionImage" @keydown.space.prevent="closeQuestionImage"><img :src="zoomedQuestionImage.src" :alt="zoomedQuestionImage.alt"></div></Teleport>
 </template>
